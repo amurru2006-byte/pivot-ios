@@ -6,23 +6,25 @@ import Vision
 
 /// Camera configuration, Vision and the counter run on one serial queue.
 /// Only the count and tracking state cross into the UI.
-final class SquatCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+final class WorkoutCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     enum Update {
-        case count(Int, SquatRepCounter.Tracking)
+        case sample(WorkoutPoseTracker.Sample)
         case unavailable
     }
 
     let session = AVCaptureSession()
-    private let queue = DispatchQueue(label: "app.pivot.squat-camera")
+    private let queue = DispatchQueue(label: "app.pivot.workout-camera")
     private let output = AVCaptureVideoDataOutput()
     private let request = VNDetectHumanBodyPoseRequest()
     private let continuation: AsyncStream<Update>.Continuation
     let updates: AsyncStream<Update>
-    private var counter = SquatRepCounter()
+    private var tracker: WorkoutPoseTracker
+    private let movement: WorkoutCameraExercise
     private var lastFrame: Double?
-    private var side: Int?
 
-    override init() {
+    init(movement: WorkoutCameraExercise) {
+        self.movement = movement
+        tracker = WorkoutPoseTracker(movement: movement)
         let stream = AsyncStream<Update>.makeStream(bufferingPolicy: .bufferingNewest(1))
         updates = stream.stream
         continuation = stream.continuation
@@ -52,6 +54,10 @@ final class SquatCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
         }
     }
 
+    func interruptTracking() {
+        queue.async { [self] in continuation.yield(.sample(tracker.interrupt())) }
+    }
+
     private func configure() -> Bool {
         guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
               let input = try? AVCaptureDeviceInput(device: device) else { return false }
@@ -76,55 +82,36 @@ final class SquatCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
         guard time.isFinite,
               let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         if let lastFrame, time >= lastFrame, time - lastFrame < 0.09 { return }
-        if let lastFrame, time < lastFrame || time - lastFrame > 0.45 { observeLost(at: time) }
         lastFrame = time
         let aspect = Double(CVPixelBufferGetWidth(buffer)) / Double(CVPixelBufferGetHeight(buffer))
         let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up)
         do {
             try handler.perform([request])
             let poses = request.results ?? []
-            if poses.count == 1, let pose = poses.first,
-               let points = try? pose.recognizedPoints(.all) {
-                observe(points, aspect: aspect, time: time)
-            } else {
-                observeLost(at: time)
-            }
+            let points: [VNHumanBodyPoseObservation.JointName: VNRecognizedPoint]
+            if poses.count == 1, let pose = poses.first { points = try pose.recognizedPoints(.all) }
+            else { points = [:] }
+            let left = joints(onLeft: true).compactMap { points[$0] }.map(point)
+            let right = joints(onLeft: false).compactMap { points[$0] }.map(point)
+            let frame = WorkoutPoseFrame(people: poses.count, aspectRatio: aspect, left: left, right: right)
+            continuation.yield(.sample(tracker.observe(frame, at: time)))
         } catch {
-            observeLost(at: time)
+            continuation.yield(.sample(tracker.observe(nil, at: time)))
         }
-        continuation.yield(.count(counter.repetitions, counter.tracking))
     }
 
-    private func observe(_ points: [VNHumanBodyPoseObservation.JointName: VNRecognizedPoint],
-                         aspect: Double, time: Double) {
-        let legs: [[VNHumanBodyPoseObservation.JointName]] = [
-            [.leftHip, .leftKnee, .leftAnkle], [.rightHip, .rightKnee, .rightAnkle]
-        ]
-        let candidates = legs.map { leg -> (Double, Float)? in
-            let joints = leg.compactMap { points[$0] }
-            guard joints.count == 3, joints.allSatisfy({
-                $0.confidence >= 0.45 && (0.03...0.97).contains($0.location.x)
-                    && (0.03...0.97).contains($0.location.y)
-            }) else { return nil }
-            let hip = joints[0].location, knee = joints[1].location, ankle = joints[2].location
-            let ax = Double(hip.x - knee.x) * aspect, ay = Double(hip.y - knee.y)
-            let bx = Double(ankle.x - knee.x) * aspect, by = Double(ankle.y - knee.y)
-            let scale = hypot(ax, ay) * hypot(bx, by)
-            guard scale > 0.003 else { return nil }
-            let cosine = max(-1, min(1, (ax * bx + ay * by) / scale))
-            return (acos(cosine) * 180 / .pi, min(joints[0].confidence, min(joints[1].confidence, joints[2].confidence)))
+    private func joints(onLeft: Bool) -> [VNHumanBodyPoseObservation.JointName] {
+        switch movement {
+        case .squat:
+            return onLeft ? [.leftHip, .leftKnee, .leftAnkle] : [.rightHip, .rightKnee, .rightAnkle]
+        case .benchPress:
+            return onLeft ? [.leftShoulder, .leftElbow, .leftWrist] : [.rightShoulder, .rightElbow, .rightWrist]
+        case .romanianDeadlift, .deadlift:
+            return onLeft ? [.leftShoulder, .leftHip, .leftKnee] : [.rightShoulder, .rightHip, .rightKnee]
         }
-        if side == nil {
-            let leftConfidence = candidates[0]?.1 ?? 0
-            let rightConfidence = candidates[1]?.1 ?? 0
-            side = leftConfidence >= rightConfidence ? 0 : 1
-        }
-        guard let side, let candidate = candidates[side] else { observeLost(at: time); return }
-        counter.observe(kneeAngle: candidate.0, at: time)
     }
 
-    private func observeLost(at time: Double) {
-        side = nil
-        counter.observe(kneeAngle: nil, at: time)
+    private func point(_ source: VNRecognizedPoint) -> WorkoutPosePoint {
+        WorkoutPosePoint(x: Double(source.location.x), y: Double(source.location.y), confidence: Double(source.confidence))
     }
 }

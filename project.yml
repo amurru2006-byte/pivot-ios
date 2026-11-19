@@ -8,8 +8,8 @@ settings:
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1,2"
     CODE_SIGNING_ALLOWED: NO
-    MARKETING_VERSION: "0.8.14"
-    CURRENT_PROJECT_VERSION: "36"
+    MARKETING_VERSION: "0.8.15"
+    CURRENT_PROJECT_VERSION: "37"
 packages:
   LLM:
     url: https://github.com/eastriverlee/LLM.swift.git
@@ -48,7 +48,7 @@ targets:
         NSHealthShareUsageDescription: Pivot legge sonno e allenamenti per collegarli ai tuoi eventi. Su tua richiesta legge anche data di nascita, peso e altezza per il profilo forza. I dati restano sul dispositivo e sono esclusi dalle esportazioni salvo tua scelta.
         NSMicrophoneUsageDescription: Pivot usa il microfono solo quando premi Dettatura, per scrivere il messaggio che potrai controllare prima di inviare.
         NSSpeechRecognitionUsageDescription: Pivot trascrive in italiano sul dispositivo quando disponibile. L’audio non viene salvato né inviato dal Coach.
-        NSCameraUsageDescription: Pivot usa la fotocamera su richiesta per allegare una foto ai documenti o contare gli squat sul dispositivo.
+        NSCameraUsageDescription: Pivot usa la fotocamera su richiesta per allegare una foto ai documenti o rilevare le ripetizioni di squat, panca piana, RDL e stacco sul dispositivo.
         NSAlarmKitUsageDescription: Se attivi Avviso recupero, Pivot programma un allarme di sistema alla fine dei recuperi degli allenamenti. Lo fermi manualmente. Puoi anche avviare una prova esplicita a schermo spento.
         LSSupportsOpeningDocumentsInPlace: YES
         UIFileSharingEnabled: YES

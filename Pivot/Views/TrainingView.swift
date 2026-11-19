@@ -921,16 +921,15 @@ struct TrainingSessionView: View {
                             Label("Guida vocale", systemImage: "speaker.wave.2")
                         }
                         .accessibilityIdentifier("workout-voice-guide")
-                        if ["squat", "back squat", "squat con bilanciere"].contains(exercise.name
-                            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) {
+                        if let movement = WorkoutCameraExercise.matching(exercise) {
                             NavigationLink {
-                                SquatCameraView { count in
-                                    applyCameraReps(count, setID: set.id, previous: set.reps)
+                                WorkoutCameraView(movement: movement, set: set, exercise: exercise) { result, expected, original in
+                                    applyCameraResult(result, expected: expected, exercise: original)
                                 }
                             } label: {
-                                Label("Conta squat con fotocamera", systemImage: "camera")
+                                Label("Conta \(movement.title) con fotocamera", systemImage: "camera")
                             }
-                            .accessibilityIdentifier("workout-squat-camera")
+                            .accessibilityIdentifier("workout-camera")
                         }
                     }
                 }
@@ -977,16 +976,15 @@ struct TrainingSessionView: View {
         }
         if setOptions?.id == setID { setOptions = nil }
     }
-    private func applyCameraReps(_ count: Int, setID: UUID, previous: Int?) -> Bool {
+    private func applyCameraResult(_ result: WorkoutCameraResult, expected: TrainingSet,
+                                   exercise: TrainingExercise) -> Bool {
+        let setID = expected.id
         guard hasStarted, !removed, !finishing, !store.locked, !store.isRestoring,
-              session.end == nil, setOptions?.id == setID, let index = setLocation(setID),
-              (1...999).contains(count) else { return false }
+              session.end == nil, setOptions?.id == setID, let index = setLocation(setID) else { return false }
         let log = session.exercises[index.exercise]
-        let set = log.sets[index.set]
-        guard log.skipped != true, !set.isResolved, !log.exercise.usesDuration,
-              set.reps == previous else { return false }
-        session.exercises[index.exercise].sets[index.set].reps = count
-        return true
+        guard log.skipped != true, !log.sets[index.set].isResolved, !log.exercise.usesDuration,
+              log.exercise == exercise else { return false }
+        return result.apply(to: &session.exercises[index.exercise].sets[index.set], expected: expected)
     }
     private func setTypeMenu(exerciseIndex: Int, setIndex: Int, expanded: Bool = false) -> some View {
         let set = session.exercises[exerciseIndex].sets[setIndex]

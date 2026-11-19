@@ -381,6 +381,44 @@ final class PivotInteractionTests: XCTestCase {
         XCTAssertEqual(complete.value as? String, "Da fare")
         XCTAssertEqual(reps.value as? String, originalReps)
     }
+    func testCameraSetupKeepsTheSeriesUnchangedAndWaitsForExplicitStart() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--interaction-test", "--serie7-test"]
+        app.launch()
+        let training = app.tabBars.buttons["Palestra"]
+        XCTAssertTrue(training.waitForExistence(timeout: 15))
+        training.tap()
+        let fixture = app.buttons["serie7-fixture"]
+        scrollControlIntoView(fixture, in: app)
+        fixture.tap()
+        XCTAssertTrue(app.staticTexts["Serie 7 pronta"].waitForExistence(timeout: 5))
+        app.open(URL(string: "pivot://workout/11111111-1111-4111-8111-111111111111?set=22222222-2222-4222-8222-222222222222")!)
+        let done = app.buttons["set-done-s7-bench-0"]
+        XCTAssertTrue(done.waitForExistence(timeout: 8))
+        let reps = app.textFields["reps-s7-bench-0"]
+        let originalReps = reps.value as? String
+        let options = app.buttons["set-options-s7-bench-0"]
+        scrollControlIntoView(options, in: app)
+        options.tap()
+        let camera = app.buttons["workout-camera"]
+        scrollControlIntoView(camera, in: app)
+        camera.tap()
+        let cameraBar = app.navigationBars["Conta Panca piana"]
+        XCTAssertTrue(cameraBar.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["workout-camera-start"].exists)
+        XCTAssertFalse(app.otherElements["workout-camera-review"].exists)
+        XCTAssertFalse(app.buttons["workout-camera-apply"].exists)
+        XCTAssertEqual(app.alerts.count, 0)
+        XCTAssertEqual(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count, 0)
+        cameraBar.buttons.firstMatch.tap()
+        let series = app.navigationBars["Serie 1"]
+        XCTAssertTrue(series.waitForExistence(timeout: 5))
+        series.buttons["Fine"].tap()
+        XCTAssertTrue(series.waitForNonExistence(timeout: 10))
+        XCTAssertEqual(done.value as? String, "Da fare")
+        XCTAssertEqual(reps.value as? String, originalReps)
+    }
     func testSerie7DeepLinkReplacesWorkoutPageAndZeroHoldIsSkipped() {
         continueAfterFailure = false
         let app = XCUIApplication(); app.launchArguments = ["--interaction-test", "--serie7-test"]; app.launch()

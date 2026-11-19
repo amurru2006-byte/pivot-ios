@@ -33,7 +33,8 @@
     "PivotInteractionTests/testTrainingPDFImportSetLoggingAndPersistence",
     "PivotInteractionTests/testTrainingRevisionStatisticsAndOfflineExtraPickerAreReachable",
     "PivotInteractionTests/testAlarmProbeIsExplicitAndDoesNotStartOnOpening",
-    "PivotInteractionTests/testWorkoutVoiceGuideDoesNotCompleteTheSet"
+    "PivotInteractionTests/testWorkoutVoiceGuideDoesNotCompleteTheSet",
+    "PivotInteractionTests/testCameraSetupKeepsTheSeriesUnchangedAndWaitsForExplicitStart"
   ],
   "profile": [
     "HealthRefreshInteractionTests",
