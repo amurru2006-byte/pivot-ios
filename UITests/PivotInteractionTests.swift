@@ -321,7 +321,11 @@ final class PivotInteractionTests: XCTestCase {
         let options = app.buttons["set-options-s7-bench-0"]
         scrollControlIntoView(options, in: app); options.tap()
         let editor = app.textFields["set-note-editor"]
-        scrollControlIntoView(editor, in: app); editor.tap(); editor.typeText("Presa diversa QA")
+        scrollControlIntoView(editor, in: app); editor.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        editor.typeText("Presa diversa QA")
+        let noteReady = expectation(for: NSPredicate(format: "value == %@", "Presa diversa QA"), evaluatedWith: editor)
+        wait(for: [noteReady], timeout: 8)
         XCTAssertEqual(editor.value as? String, "Presa diversa QA")
         let toolbar = app.navigationBars["Serie 1"]
         toolbar.buttons["Fine"].tap()
