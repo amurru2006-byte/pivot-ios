@@ -127,9 +127,11 @@ enum TrainingIdentity {
         var result = original
         let explicit = overrideID ?? original.exerciseID
         let explicitEntry = entries.first { $0.key == explicit || ($0.catalogID != nil && $0.catalogID == explicit) }
-        let entry = explicitEntry ?? entry(named: original.name)
-        let exactID = explicit.flatMap { id in known.first { $0.canonicalID == id } }
-        var ambiguous = false
+        let entry = explicitEntry ?? entry(named: original.name) ?? entries.first { $0.catalogID != nil && $0.catalogID == original.catalogID }
+        let catalogCandidates = original.catalogID.map { catalogID in known.filter { $0.catalogID == catalogID } } ?? []
+        let catalogIdentity = explicit == nil && entry == nil && Set(catalogCandidates.map(\.canonicalID)).count == 1 ? catalogCandidates.first : nil
+        let exactID = explicit.flatMap { id in known.first { $0.canonicalID == id } } ?? catalogIdentity
+        var ambiguous = entry == nil && explicit == nil && Set(catalogCandidates.map(\.canonicalID)).count > 1
         if let exactID {
             result.exerciseID = exactID.canonicalID; result.name = exactID.name
             result.catalogID = exactID.catalogID ?? original.catalogID

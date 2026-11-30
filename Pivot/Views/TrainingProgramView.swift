@@ -280,6 +280,7 @@ struct TrainingProgramEditor: View {
 }
 
 private struct TrainingWeekEditor: View {
+    @EnvironmentObject private var store: PivotStore
     @Binding var week: TrainingWeek
     let knownExercises: [TrainingExercise]
     @State private var addingToDay: Int?
@@ -330,10 +331,13 @@ private struct TrainingWeekEditor: View {
         if let message { Text(message).foregroundStyle(PivotTheme.amber) }
     }
     private func add(_ selected: TrainingExercise) {
-        guard let day = addingToDay, week.days.indices.contains(day), !week.days[day].exercises.contains(where: { $0.id == selected.id }) else {
-            message = "Movimento già presente in questa giornata."; addingToDay = nil; return
-        }
-        week.days[day].exercises.append(TrainingProgramEdits.newOccurrence(of: selected)); addingToDay = nil
+        guard let day = addingToDay, week.days.indices.contains(day) else { addingToDay = nil; return }
+        let match = TrainingIdentity.match(selected, library: store.data.training ?? .init())
+        guard !match.ambiguous else { message = "Identità ambigua: scegli il movimento già presente nel programma."; addingToDay = nil; return }
+        var row = TrainingProgramEdits.newOccurrence(of: match.target)
+        row.exerciseID = match.target.canonicalID
+        if week.days[day].exercises.contains(where: { $0.id == row.id }) { row.id = UUID().uuidString }
+        week.days[day].exercises.append(row); addingToDay = nil
     }
 }
 
