@@ -118,6 +118,7 @@ enum TrainingPrescriptionText {
 
 struct TrainingCheckpointObservation: Identifiable {
     var id: UUID { self.set.id }
+    var sessionID: UUID
     var date: Date
     var weekNumber: Int?
     var set: TrainingSet
@@ -130,17 +131,28 @@ enum TrainingCheckpoint {
             .sorted { $0.start > $1.start }.flatMap { session in
                 session.exercises.filter { $0.skipped != true }.flatMap { log in
                     log.sets.filter { $0.done && $0.skipped != true && ($0.prescription?.trainingMaxKey ?? log.exercise.trainingMaxKey) == key && $0.resolvedKind != .warmup && $0.resolvedKind != .dropSet }
-                        .map { TrainingCheckpointObservation(date: session.start, weekNumber: session.programWeekNumber, set: $0,
+                        .map { TrainingCheckpointObservation(sessionID: session.id, date: session.start, weekNumber: session.programWeekNumber, set: $0,
                                                             estimatedMax: TrainingRecords.maximum($0, exercise: log.exercise)) }
                 }
             }
     }
     // Optional conservative proposal, never a write or a prescription of a PR.
     static func proposal(observations: [TrainingCheckpointObservation], current: Double, increment: Double) -> Double? {
-        let recent = observations.prefix(12).compactMap(\.estimatedMax)
+        guard current.isFinite, (0.1...2000).contains(current), (0.1...100).contains(increment) else { return nil }
+        let eligible = observations.filter { $0.estimatedMax.map { $0.isFinite && $0 > 0 } ?? false }
+        let sessions = Dictionary(grouping: eligible, by: \.sessionID)
+        var seen = Set<UUID>()
+        let recent = eligible.sorted { $0.date > $1.date }
+            .filter { seen.insert($0.sessionID).inserted }.prefix(12)
+            .compactMap { sessions[$0.sessionID]?.compactMap(\.estimatedMax).max() }
         guard recent.count >= 3 else { return nil }
-        let sorted = recent.sorted(), median = sorted[sorted.count / 2]
-        guard let proposed = TrainingLoad.rounded(median * 0.9, increment: increment), proposed > current else { return nil }
-        return min(proposed, TrainingLoad.rounded(current * 1.05, increment: increment) ?? current)
+        let sorted = recent.sorted()
+        let center = sorted.count / 2
+        let median = sorted.count.isMultiple(of: 2) ? (sorted[center - 1] + sorted[center]) / 2 : sorted[center]
+        let cap = min(2000, current * 1.05)
+        let maxSteps = (cap / increment).rounded(.down)
+        let steps = min((median * 0.9 / increment).rounded(.toNearestOrAwayFromZero), maxSteps)
+        let proposed = steps * increment
+        return proposed > current ? proposed : nil
     }
 }

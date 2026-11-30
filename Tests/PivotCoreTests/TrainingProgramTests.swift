@@ -138,6 +138,18 @@ final class TrainingProgramTests: XCTestCase {
     }
 
     func testInvalidCheckpointAndTrainingMaxAreRejectedAtomically() throws {
+        let firstSession = UUID()
+        let repeated = (1...3).map { number in
+            TrainingCheckpointObservation(sessionID: firstSession, date: now, weekNumber: 3,
+                                          set: .init(number: number), estimatedMax: 120)
+        }
+        XCTAssertNil(TrainingCheckpoint.proposal(observations: repeated, current: 100, increment: 2.5))
+        let independent = repeated.enumerated().map { index, observation in
+            TrainingCheckpointObservation(sessionID: UUID(), date: now.addingTimeInterval(Double(index)), weekNumber: 3,
+                                          set: observation.set, estimatedMax: 120)
+        }
+        XCTAssertEqual(TrainingCheckpoint.proposal(observations: independent, current: 100, increment: 2.5), 105)
+        XCTAssertNil(TrainingCheckpoint.proposal(observations: independent, current: 100, increment: 10))
         let original = program(); var lib = try library(original)
         let before = try json(lib)
         for week in [0, 4, 13] {

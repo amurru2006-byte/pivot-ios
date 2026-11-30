@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: pivot-workout-v2-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   core:
     runs-on: macos-15-intel

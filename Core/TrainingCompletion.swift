@@ -17,7 +17,18 @@ enum TrainingCompletion {
             if TrainingSequence.members(of: set, in: session.exercises[exerciseIndex]).contains(where: { $0.id == session.rest?.setID }) { session.rest = nil }
             result = .reopened
         } else if set.explicitlySkippedHold(exercise) {
+            let log = session.exercises[exerciseIndex]
+            guard TrainingSequence.canPerform(set, in: log) else { return .invalid }
             set.skipped = true; set.done = false; set.completedAt = nil
+            if set.prescription?.sequenceGroupID != nil,
+               TrainingSequence.members(of: set, in: log).contains(where: \.done),
+               TrainingSequence.startsRest(after: set, in: log) {
+                finishRest(in: &session, now: now)
+                let seconds = TrainingSequence.restSeconds(after: set, in: log)
+                if seconds > 0 && session.end == nil {
+                    session.rest = .init(exerciseID: exercise.id, setID: set.id, seconds: seconds, now: now)
+                }
+            }
             result = .skipped
         } else if set.prescription?.attemptRole == .thirdAttempt && set.attemptOutcome == .notAttempted {
             guard TrainingSequence.canPerform(set, in: session.exercises[exerciseIndex]) else { return .invalid }
