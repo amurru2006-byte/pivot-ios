@@ -130,16 +130,20 @@ enum TrainingIdentity {
         let exactID = explicit.flatMap { id in known.first { $0.canonicalID == id } }
         var ambiguous = false
         if let exactID {
-            result.exerciseID = exactID.canonicalID; result.name = exactID.name; result.catalogID = exactID.catalogID
+            result.exerciseID = exactID.canonicalID; result.name = exactID.name
+            result.catalogID = exactID.catalogID ?? original.catalogID
         } else if let entry, overrideID == nil {
-            let candidates = known.filter { normalized($0.name) == normalized(entry.name) }
+            var candidates = known.filter { normalized($0.name) == normalized(entry.name) }
+            if candidates.isEmpty && entry.key == "scapula_push_ups" {
+                candidates = known.filter { original in entry.aliases.contains { normalized($0) == normalized(original.name) } }
+            }
             let ids = Set(candidates.map(\.canonicalID))
             if ids.count > 1 { ambiguous = true }
             else {
                 // An existing canonical ID always wins over a new default ID.
                 let declaredCanonical = normalized(original.name) == normalized(entry.name) ? explicit : nil
                 result.exerciseID = candidates.first?.canonicalID ?? explicitEntry?.key ?? declaredCanonical ?? entry.key
-                result.name = entry.name
+                result.name = candidates.first?.name ?? entry.name
                 result.catalogID = candidates.first?.catalogID ?? original.catalogID ?? entry.catalogID
             }
         } else if let overrideID { result.exerciseID = overrideID }

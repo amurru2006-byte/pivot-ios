@@ -30,6 +30,8 @@ struct ExerciseProgress {
         for session in sessions {
             let targetID = exercise?.canonicalID ?? TrainingIdentity.allExercises(library).first(where: { $0.id == exerciseID })?.canonicalID ?? exerciseID
             for log in session.exercises where log.exercise.canonicalID == targetID {
+            if let exercise, exercise.exerciseID == nil, log.exercise.exerciseID == nil,
+               !TrainingRepProgression.sameIdentity(log.exercise, exercise) { continue }
             let sets = log.sets.filter { $0.done && $0.canComplete(log.exercise) && $0.attemptOutcome != .failed && $0.attemptOutcome != .notAttempted }
             guard !sets.isEmpty else { continue }
             let usesDuration = log.exercise.usesDuration

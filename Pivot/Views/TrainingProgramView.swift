@@ -23,7 +23,7 @@ struct TrainingIdentityImportReview: View {
                         Text("Controlla le corrispondenze. Le varianti restano separate dal movimento; nessuna sessione viene modificata durante l’import.")
                         ForEach(TrainingIdentity.review(original, library: library)) { match in
                             VStack(alignment: .leading) {
-                                Text(match.summary)
+                                Text(displayedMatch(match).summary)
                                 Picker("Correggi abbinamento", selection: Binding(get: { overrides[match.occurrenceID] ?? "" }, set: { value in
                                     overrides[match.occurrenceID] = value.isEmpty ? nil : value
                                 })) {
@@ -46,6 +46,11 @@ struct TrainingIdentityImportReview: View {
                 Button("Annulla", role: .cancel) { finished() }
             }.navigationTitle("Conferma identità V2")
         }
+    }
+    private func displayedMatch(_ match: TrainingIdentity.Match) -> TrainingIdentity.Match {
+        guard let id = overrides[match.occurrenceID], let original = source.program?.weeks.flatMap(\.days).flatMap(\.exercises)
+            .first(where: { $0.id == match.occurrenceID && $0.name == match.sourceName }) else { return match }
+        return TrainingIdentity.match(original, library: library, overrideID: id)
     }
     private func install(_ shown: TrainingProgram) {
         do {

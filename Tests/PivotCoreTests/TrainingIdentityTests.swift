@@ -68,6 +68,10 @@ final class TrainingIdentityTests: XCTestCase {
     func testAliasCaseAndWhitespaceNormalization() {
         let target = TrainingIdentity.match(exercise("  pAuSeD  High\tBar  SQUAT\n"), library: history()).target
         XCTAssertEqual(target.name, "Barbell Squat"); XCTAssertEqual(target.canonicalID, "existing-squat")
+        let scapular = TrainingExerciseLog(exercise: exercise("Scapular Push-Up", id: "old-scapula"), sets: [.init(number: 1)])
+        var saved = history(); saved.sessions[0].exercises.append(scapular)
+        let matched = TrainingIdentity.match(exercise("Scapula Push Ups"), library: saved).target
+        XCTAssertEqual(matched.canonicalID, "old-scapula"); XCTAssertEqual(matched.name, "Scapular Push-Up")
     }
     func testAmbiguousExistingIdentitiesAreNotMerged() {
         var library = history()
