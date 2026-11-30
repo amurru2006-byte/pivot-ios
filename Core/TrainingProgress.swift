@@ -28,13 +28,12 @@ struct ExerciseProgress {
         if let current { sessions.removeAll { $0.id == current.id }; sessions.append(current) }
         var performances: [ExercisePerformance] = []
         for session in sessions {
-            guard let log = session.exercises.first(where: { log in
-                log.id == exerciseID && (exercise.map { TrainingRepProgression.sameIdentity(log.exercise, $0) } ?? true)
-            }) else { continue }
+            let targetID = exercise?.canonicalID ?? TrainingIdentity.allExercises(library).first(where: { $0.id == exerciseID })?.canonicalID ?? exerciseID
+            for log in session.exercises where log.exercise.canonicalID == targetID {
             let sets = log.sets.filter { $0.done && $0.canComplete(log.exercise) && $0.attemptOutcome != .failed && $0.attemptOutcome != .notAttempted }
             guard !sets.isEmpty else { continue }
             let usesDuration = log.exercise.usesDuration
-            let volume: Double = usesDuration ? 0 : sets.reduce(0.0) { total, set in
+            let volume: Double = usesDuration || log.exercise.excludesStrengthMetrics ? 0 : sets.reduce(0.0) { total, set in
                 if log.exercise.separateSides == true && set.prescription != nil {
                     // Work volume adds kg·reps, never turns left+right loads into a combined working weight.
                     return total + (set.leftLoadKg ?? 0) * Double(set.leftReps ?? 0)
@@ -42,13 +41,21 @@ struct ExerciseProgress {
                 }
                 return total + (set.kg ?? 0) * Double(set.reps ?? 0)
             }
-            let load: Double = sets.flatMap { [$0.kg, $0.leftLoadKg, $0.rightLoadKg].compactMap { $0 } }.max() ?? 0
+            let load: Double = log.exercise.excludesStrengthMetrics ? 0 : sets.flatMap { [$0.kg, $0.leftLoadKg, $0.rightLoadKg].compactMap { $0 } }.max() ?? 0
             let maximum: Double? = usesDuration ? nil : sets.compactMap { TrainingRecords.maximum($0, exercise: log.exercise) }.max()
             let bestHold: Int = sets.map { max($0.durationSeconds ?? 0, max($0.leftSeconds ?? 0, $0.rightSeconds ?? 0)) }.max() ?? 0
             let totalHold: Int = sets.reduce(0) { $0 + $1.holdTotal }
             let performance = ExercisePerformance(id: session.id, date: session.start, sets: sets, volume: volume, bestLoad: load,
                 estimatedMax: maximum, finished: session.end != nil, bestHold: bestHold, totalHold: totalHold, phase: session.phase)
-            performances.append(performance)
+            if let index = performances.firstIndex(where: { $0.id == session.id }) {
+                performances[index].sets += performance.sets
+                performances[index].volume += performance.volume
+                performances[index].bestLoad = max(performances[index].bestLoad, performance.bestLoad)
+                performances[index].estimatedMax = [performances[index].estimatedMax, performance.estimatedMax].compactMap { $0 }.max()
+                performances[index].bestHold = max(performances[index].bestHold, performance.bestHold)
+                performances[index].totalHold += performance.totalHold
+            } else { performances.append(performance) }
+            }
         }
         return .init(performances: performances.sorted { $0.date < $1.date })
     }
@@ -58,9 +65,9 @@ enum TrainingEdits {
     static func withSavedCatalog(_ exercise: TrainingExercise, library: TrainingLibrary) -> TrainingExercise {
         var resolved = exercise
         let planCatalog = library.plans.lazy.flatMap { $0.program?.weeks.flatMap(\.days) ?? $0.payload.days }.flatMap { $0.exercises }
-            .first { $0.id == exercise.id && $0.catalogID != nil }?.catalogID
+            .first { $0.canonicalID == exercise.canonicalID && $0.catalogID != nil }?.catalogID
         let sessionCatalog = library.sessions.lazy.flatMap { $0.exercises }
-            .first { $0.id == exercise.id && $0.exercise.catalogID != nil }?.exercise.catalogID
+            .first { $0.exercise.canonicalID == exercise.canonicalID && $0.exercise.catalogID != nil }?.exercise.catalogID
         resolved.catalogID = planCatalog ?? sessionCatalog ?? exercise.catalogID
         return resolved
     }
@@ -126,7 +133,7 @@ enum TrainingEdits {
         session.exercises.append(newLog(exercise, library: library, before: session.start))
     }
     private static func newLog(_ exercise: TrainingExercise, library: TrainingLibrary, before date: Date) -> TrainingExerciseLog {
-        let previous = library.previous(exerciseID: exercise.id, before: date)
+        let previous = library.previous(exerciseID: exercise.canonicalID, before: date)
         var resolved = exercise
         resolved.isometric = exercise.isometric ?? previous?.exercise.isometric
         resolved.separateSides = exercise.separateSides ?? previous?.exercise.separateSides

@@ -21,7 +21,7 @@
           "exercises": [
             {
               "id": "bench-stable",
-              "name": "Panca piana",
+              "name": "Bench Press",
               "sets": 2,
               "reps": "5",
               "restSeconds": 120,
@@ -43,7 +43,14 @@
               ],
               "trainingMaxKey": "bench_press",
               "movementPauseSeconds": 1,
-              "movementPausePosition": "petto"
+              "movementPausePosition": "petto",
+              "exerciseID": "bench_press",
+              "variant": {
+                "pauseEnabled": true,
+                "pauseSeconds": 1,
+                "pausePosition": "chest",
+                "grip": "medium"
+              }
             },
             {
               "id": "row-stable",
@@ -111,7 +118,11 @@
                   }
                 }
               ],
-              "separateSides": true
+              "separateSides": true,
+              "exerciseID": "row-stable",
+              "variant": {
+                "laterality": "unilateral"
+              }
             }
           ]
         }

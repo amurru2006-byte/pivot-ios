@@ -34,12 +34,18 @@ final class TrainingProgramPDFTests: XCTestCase {
         XCTAssertFalse(text.contains(TrainingPDFFormatV2.begin))
     }
     @MainActor func testSessionPDFContainsPrescriptionEffortPauseAndWeekSnapshot() throws {
-        let program = program(), plan = try program.plan()
+        var program = program()
+        for wi in program.weeks.indices { for di in program.weeks[wi].days.indices {
+            program.weeks[wi].days[di].exercises[0].name = "Bench Press"
+            program.weeks[wi].days[di].exercises[0].exerciseID = "bench_press"
+            program.weeks[wi].days[di].exercises[0].variant = .init(pauseEnabled: true, pauseSeconds: 1, pausePosition: "chest", grip: "medium")
+        } }
+        let plan = try program.plan()
         var session = TrainingLibrary().makeSession(plan: plan, day: plan.payload.days[0], eventID: nil)
         session.exercises[0].sets[0].kg = 77.5; session.exercises[0].sets[0].reps = 5
         session.exercises[0].sets[0].actualRIR = 1; session.exercises[0].sets[0].done = true
         let text = try XCTUnwrap(PDFDocument(data: TrainingReportPDF.render(sessions: [session], library: .init(), title: "TEST"))?.string)
-        for value in ["75%", "75 kg", "petto", "RIR", "W1", "77,5"] {
+        for value in ["Bench Press", "Variante:", "Paused", "medium", "75%", "75 kg", "petto", "RIR", "W1", "77,5"] {
             if value == "77,5" { XCTAssertTrue(text.contains(value) || text.contains("77.5")) }
             else { XCTAssertTrue(text.contains(value), "Missing \(value)") }
         }

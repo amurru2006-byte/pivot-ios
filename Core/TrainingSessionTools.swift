@@ -200,7 +200,7 @@ enum TrainingReports {
     static func performance(_ set: TrainingSet, exercise: TrainingExercise) -> String {
         if exercise.usesDuration {
             let duration = exercise.separateSides == true ? "Sx \(set.leftSeconds.map(String.init) ?? "-") s / Dx \(set.rightSeconds.map(String.init) ?? "-") s" : "\(set.durationSeconds.map(String.init) ?? "-") s"
-            return duration + (exercise.weightedHold == true ? " · zavorra \(set.kg.map { $0.formatted() } ?? "-") kg" : "")
+            return duration + (exercise.weightedHold == true ? " · zavorra \((set.externalLoadKg ?? set.kg).map { $0.formatted() } ?? "-") kg" : "")
         }
         if exercise.separateSides == true && (set.prescription != nil || set.leftReps != nil || set.rightReps != nil) {
             let left = "Sx \(set.leftLoadKg.map { $0.formatted() } ?? "—") kg × \(set.leftReps.map(String.init) ?? "—")"
@@ -209,6 +209,6 @@ enum TrainingReports {
             if set.prescription?.side == .right { return right }
             return left + " / " + right
         }
-        return "\(set.kg.map { $0.formatted() } ?? "-") kg x \(set.reps.map(String.init) ?? "-") Reps"
+        return "\((set.externalLoadKg ?? set.kg).map { $0.formatted() } ?? "-") kg x \(set.reps.map(String.init) ?? "-") Reps"
     }
 }

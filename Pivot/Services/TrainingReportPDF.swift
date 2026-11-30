@@ -86,6 +86,7 @@ enum TrainingReportPDF {
                     let heading = "\(ei + 1). \(log.exercise.name)"
                     page.ensure(100); page.y += 8
                     page.text(heading, size: 15, weight: .bold, color: ReportCanvas.accent, gap: 4)
+                    if !log.exercise.variantLabel.isEmpty { page.text("Variante: " + log.exercise.variantLabel, size: 10) }
                     page.text("Programma: \(log.exercise.prescriptionSummary) · Recupero base: \(log.exercise.restSeconds) s", size: 10, color: ReportCanvas.muted, gap: 6)
                     if !log.exercise.coachNotes.isEmpty { page.note("INDICAZIONI PT", log.exercise.coachNotes) }
                     if let reason = log.skipReason { page.note(log.skipped == true ? "ESERCIZIO NON SVOLTO" : "SERIE NON SVOLTE", reason) }

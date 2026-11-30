@@ -1,5 +1,120 @@
 import SwiftUI
 
+struct TrainingIdentityImportReview: View {
+    @EnvironmentObject private var store: PivotStore
+    let source: TrainingPlan
+    let finished: () -> Void
+    @State private var overrides: [String: String] = [:]
+    @State private var message: String?
+    private var library: TrainingLibrary { store.data.training ?? .init() }
+    private var candidates: [TrainingExercise] {
+        var seen = Set<String>()
+        return TrainingIdentity.allExercises(library).filter { seen.insert($0.canonicalID).inserted }
+    }
+    private var program: TrainingProgram? {
+        guard let source = source.program else { return nil }
+        return try? TrainingIdentity.normalizedProgram(source, library: library, overrides: overrides)
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let original = source.program {
+                    Section("Identità e storico") {
+                        Text("Controlla le corrispondenze. Le varianti restano separate dal movimento; nessuna sessione viene modificata durante l’import.")
+                        ForEach(TrainingIdentity.review(original, library: library)) { match in
+                            VStack(alignment: .leading) {
+                                Text(match.summary)
+                                Picker("Correggi abbinamento", selection: Binding(get: { overrides[match.occurrenceID] ?? "" }, set: { value in
+                                    overrides[match.occurrenceID] = value.isEmpty ? nil : value
+                                })) {
+                                    Text("Corrispondenza proposta").tag("")
+                                    Text("Mantieni distinto").tag("source:" + match.occurrenceID)
+                                    ForEach(candidates, id: \.canonicalID) { candidate in
+                                        Text(candidate.name + " · " + candidate.canonicalID).tag(candidate.canonicalID)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let program {
+                        NavigationLink("Rivedi tutte le settimane, varianti e prescrizioni") { TrainingProgramReview(program: program) }
+                        Button("Conferma e importa programma V2") { install(program) }
+                            .disabled(store.locked || store.isRestoring)
+                    } else { Text("Corrispondenze o prescrizioni non valide: correggi prima di importare.") }
+                }
+                if let message { Text(message).foregroundStyle(PivotTheme.amber) }
+                Button("Annulla", role: .cancel) { finished() }
+            }.navigationTitle("Conferma identità V2")
+        }
+    }
+    private func install(_ shown: TrainingProgram) {
+        do {
+            guard let current = program, current == shown else { throw TrainingError.invalidPlan }
+            var plan = source; plan.program = shown
+            guard let week = shown.weeks.first(where: { $0.id == plan.selectedWeekID }) else { throw TrainingError.invalidPlan }
+            plan.payload = shown.projection(week)
+            try store.installTrainingPlan(plan); finished()
+        } catch { message = "Nessun import eseguito: " + error.localizedDescription }
+    }
+}
+
+struct TrainingIdentityMigrationView: View {
+    @EnvironmentObject private var store: PivotStore
+    let expected: TrainingSession
+    @State private var confirm = false
+    @State private var message: String?
+    @State private var busy = false
+    private var library: TrainingLibrary { store.data.training ?? .init() }
+    var body: some View {
+        Form {
+            Text("Seduta del \(PivotDate.shortDate(expected.start)) · \(PivotDate.time(expected.start))")
+            Text("Solo i collegamenti dei movimenti e i metadata della variante. Serie, kg, reps, durate, recuperi, note e orari restano identici. Non vengono create copie.")
+            ForEach(expected.exercises) { log in
+                Text(TrainingIdentity.match(log.exercise, library: library).summary)
+            }
+            Button("Ricollega questa seduta allo storico canonico") { confirm = true }
+                .disabled(busy || expected.end == nil || store.locked || store.isRestoring)
+            if let message { Text(message).foregroundStyle(PivotTheme.amber) }
+        }.navigationTitle("Ricollega identità")
+            .confirmationDialog("Confermi le corrispondenze mostrate?", isPresented: $confirm, titleVisibility: .visible) {
+                Button("Confermo il ricollegamento") {
+                    do {
+                        let copy = try TrainingIdentity.migrating(expected, library: library, confirmed: true)
+                        guard store.change({ $0.training = copy }) else { throw TrainingError.invalidPlan }
+                        busy = true
+                        Task {
+                            let saved = await store.flushWorkoutChanges(); busy = false
+                            message = saved ? "Ricollegamento salvato; serie e dati originali conservati." : "Salvataggio non confermato: controlla lo stato del backup."
+                        }
+                    } catch { message = "Nessuna modifica: la seduta è cambiata o contiene un abbinamento ambiguo." }
+                }
+                Button("Annulla", role: .cancel) { }
+            }
+    }
+}
+
+private struct TrainingVariantEditor: View {
+    @Binding var exercise: TrainingExercise
+    private func text(_ key: WritableKeyPath<TrainingVariant, String?>) -> Binding<String> {
+        Binding(get: { exercise.variant?[keyPath: key] ?? "" }, set: { value in
+            var variant = exercise.variant ?? .init(); variant[keyPath: key] = value.isEmpty ? nil : value; exercise.variant = variant
+        })
+    }
+    var body: some View {
+        DisclosureGroup("Variante e sezione") {
+            Picker("Sezione", selection: $exercise.activityRole) {
+                Text("Non specificata").tag(TrainingActivityRole?.none)
+                ForEach(TrainingActivityRole.allCases, id: \.self) { Text($0.rawValue).tag(TrainingActivityRole?.some($0)) }
+            }
+            TextField("Posizione bilanciere (es. highBar)", text: text(\.barPosition))
+            TextField("Stance (es. conventional)", text: text(\.stance))
+            TextField("Presa", text: text(\.grip))
+            TextField("Indicazioni di esecuzione", text: text(\.executionNotes), axis: .vertical)
+            Text("Pausa, tempo e lati si impostano nei campi strutturati qui sotto; non cambiano il nome o l’identità.").font(.caption)
+        }
+    }
+}
+
 struct TrainingProgramPanel: View {
     @EnvironmentObject private var store: PivotStore
     let plan: TrainingPlan
@@ -222,6 +337,7 @@ private struct TrainingProgramExerciseEditor: View {
     var body: some View {
         DisclosureGroup(exercise.name) {
             Text(exercise.name + " · ID " + exercise.id).font(.caption)
+            TrainingVariantEditor(exercise: $exercise)
             TextField("Chiave Training Max", text: Binding(get: { exercise.trainingMaxKey ?? "" }, set: { exercise.trainingMaxKey = $0.isEmpty ? nil : $0 }))
             TextField("Indicazioni del coach", text: $exercise.coachNotes, axis: .vertical)
             DecimalField(title: "Pausa del movimento", unit: "s", value: $exercise.movementPauseSeconds)

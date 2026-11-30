@@ -303,6 +303,9 @@ struct TrainingView: View {
                 if let url = try? store.studyPDFURL(document) { StudyPDFPreview(url: url, title: document.name) }
             }
             .sheet(item: $pendingPlan) { plan in
+                if plan.program != nil {
+                    TrainingIdentityImportReview(source: plan) { pendingPlan = nil }
+                } else {
                 NavigationStack {
                     PivotScreen {
                         PivotHeader(title: "Conferma la scheda", subtitle: plan.payload.name)
@@ -333,6 +336,7 @@ struct TrainingView: View {
                         }.buttonStyle(PivotPrimaryButton())
                         Button("Annulla") { pendingPlan = nil }.buttonStyle(PivotSecondaryButton())
                     }.navigationTitle("Importazione")
+                }
                 }
             }
     }
@@ -572,7 +576,7 @@ struct TrainingSessionView: View {
         let canEnterSeries = hasStarted && session.end == nil && log.skipped != true
         let activeSetID = canEnterSeries ? log.sets.first(where: { !$0.isResolved })?.id : nil
         let comparable = canEnterSeries ? TrainingSetEntry.previousSets(for: log, session: session, library: library) : [:]
-        let previous = canEnterSeries ? nil : library.previous(exerciseID: exercise.id, before: session.start, excluding: session.id)
+        let previous = canEnterSeries ? nil : library.previous(exerciseID: exercise.canonicalID, before: session.start, excluding: session.id)
         let hasCompletedSets = log.sets.contains(where: \.done)
         return PivotCard {
             HStack(alignment: .top, spacing: 12) {
@@ -581,6 +585,7 @@ struct TrainingSessionView: View {
                     ExerciseThumbnail(exercise: exercise).frame(width: 64, height: 64)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("\(index + 1). \(exercise.name)").font(.headline)
+                        if !exercise.variantLabel.isEmpty { Text(exercise.variantLabel).font(.caption) }
                         Text("\(exercise.prescriptionSummary) · recupero \(ActivityTiming.duration(exercise.restSeconds))")
                             .font(.caption).foregroundStyle(PivotTheme.muted)
                         Text("Cronologia e progressi").font(.caption.weight(.semibold)).foregroundStyle(PivotTheme.blue)
@@ -692,12 +697,12 @@ struct TrainingSessionView: View {
             }
             .accessibilityIdentifier("add-set-\(exercise.id)")
             .disabled(!hasStarted || store.locked || session.exercises[index].skipped == true || session.exercises[index].sets.count >= 60)
-            if let tip = tips[exercise.id], !tip.isEmpty {
+            if let tip = tips[exercise.canonicalID] ?? tips[exercise.id], !tip.isEmpty {
                 Label(tip, systemImage: "pin.fill").font(.caption).foregroundStyle(PivotTheme.blue)
             }
             DisclosureGroup("Note e promemoria") {
                 TextField("Note di questa sessione…", text: $session.exercises[index].notes, axis: .vertical).lineLimit(2...5)
-                TextField("Promemoria per le prossime volte…", text: Binding(get: { tips[exercise.id] ?? "" }, set: { tips[exercise.id] = $0 }), axis: .vertical).lineLimit(2...5)
+                TextField("Promemoria per le prossime volte…", text: Binding(get: { tips[exercise.canonicalID] ?? tips[exercise.id] ?? "" }, set: { tips[exercise.canonicalID] = $0 }), axis: .vertical).lineLimit(2...5)
                     .padding(12).background(PivotTheme.raised, in: RoundedRectangle(cornerRadius: 12))
                 Text("Le note descrivono questa sessione. I promemoria restano salvati per i prossimi allenamenti.").font(.caption).foregroundStyle(PivotTheme.muted)
             }.font(.caption.weight(.semibold))
@@ -1133,6 +1138,9 @@ struct TrainingSessionView: View {
         Binding(get: { session.exercises[exerciseIndex].sets[setIndex].kg }, set: { value in
             let kind = session.exercises[exerciseIndex].sets[setIndex].resolvedKind
             session.exercises[exerciseIndex].sets[setIndex].kg = value
+            if session.exercises[exerciseIndex].exercise.weightedHold == true {
+                session.exercises[exerciseIndex].sets[setIndex].externalLoadKg = value
+            }
             if kind == .warmup {
                 TrainingSetTemplate.rememberWarmupFractions(in: &session.exercises[exerciseIndex].sets)
             } else if [.working, .superset].contains(kind) {

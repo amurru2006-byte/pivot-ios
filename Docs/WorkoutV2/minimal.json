@@ -16,7 +16,7 @@
           "exercises": [
             {
               "id": "squat",
-              "name": "Squat",
+              "name": "Barbell Squat",
               "sets": 1,
               "reps": "5",
               "restSeconds": 120,
@@ -27,7 +27,8 @@
                   "kind": "working",
                   "targetReps": 5
                 }
-              ]
+              ],
+              "exerciseID": "barbell_squat"
             }
           ]
         }

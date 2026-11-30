@@ -18,7 +18,11 @@ struct CatalogExercise: Codable, Identifiable, Equatable {
     }
     func prescription() -> TrainingExercise {
         // User/coach supplies series and reps; these are explicitly editable placeholders.
-        TrainingExercise(id: "catalog:\(id)", name: displayName, sets: 1, reps: "Da concordare", restSeconds: 0, coachNotes: "", catalogID: id)
+        var exercise = TrainingExercise(id: "catalog:\(id)", name: displayName, sets: 1, reps: "Da concordare", restSeconds: 0, coachNotes: "", catalogID: id)
+        if let entry = TrainingIdentity.entries.first(where: { $0.catalogID == id }), let role = entry.role {
+            exercise.name = entry.name; exercise.exerciseID = "catalog:\(id)"; exercise.activityRole = role
+        }
+        return exercise
     }
 }
 
@@ -33,6 +37,7 @@ enum ExerciseCatalog {
     static func match(_ exercise: TrainingExercise, in entries: [CatalogExercise]) -> CatalogExercise? {
         if let id = exercise.catalogID { return entries.first { $0.id == id } }
         let name = EventCoalescer.normalized(exercise.name)
+        if let id = TrainingIdentity.entry(named: exercise.name)?.catalogID, let entry = entries.first(where: { $0.id == id }) { return entry }
         if let id = legacyAliases[name] { return entries.first { $0.id == id } }
         let matches = entries.filter { EventCoalescer.normalized($0.name) == name || EventCoalescer.normalized($0.displayName) == name }
         return matches.count == 1 ? matches[0] : nil

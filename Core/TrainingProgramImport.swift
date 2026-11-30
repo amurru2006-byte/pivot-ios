@@ -39,7 +39,7 @@ enum TrainingPDFFormatV2 {
 enum TrainingSetV2Validation {
     static func valid(_ set: TrainingSet, exercise: TrainingExercise) -> Bool {
         guard TrainingPrescriptionValidation.effort(rpe: set.actualRPE, rir: set.actualRIR),
-              [set.leftLoadKg, set.rightLoadKg, set.prescribedLoadKg].allSatisfy({ $0.map { $0.isFinite && (0...2000).contains($0) } ?? true }),
+              [set.leftLoadKg, set.rightLoadKg, set.prescribedLoadKg, set.externalLoadKg].allSatisfy({ $0.map { $0.isFinite && (0...2000).contains($0) } ?? true }),
               [set.leftReps, set.rightReps].allSatisfy({ $0.map { (0...1000).contains($0) } ?? true }),
               set.prescription?.isValid ?? true else { return false }
         if let p = set.prescription {
@@ -105,6 +105,8 @@ enum TrainingPrescriptionText {
                 if let phase = day.phase { lines.append("Contesto giornata: \(phase.label)") }
                 for exercise in day.exercises {
                     lines.append("\(exercise.name) · \(exercise.sets) serie\(exercise.usesDuration ? " · isometria" : "")\(exercise.separateSides == true ? " · monolaterale" : "")")
+                    if !exercise.variantLabel.isEmpty { lines.append("Variante: " + exercise.variantLabel) }
+                    if let role = TrainingIdentity.role(exercise), role != .strength { lines.append("Sezione: " + role.rawValue) }
                     for (i, p) in (exercise.prescribedSets ?? []).enumerated() {
                         lines.append("S\(i + 1): " + label(p, exercise: exercise, loadKg: TrainingLoad.resolve(p, exercise: exercise, maxes: program.maxes(for: week), increment: increment)))
                     }

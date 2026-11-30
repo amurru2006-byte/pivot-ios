@@ -36,6 +36,9 @@ struct TrainingDayHistoryView: View {
                     }.buttonStyle(PivotSecondaryButton())
                         .accessibilityLabel("Apri e modifica allenamento del \(PivotDate.shortDate(session.start)) alle \(PivotDate.time(session.start))")
                         .accessibilityIdentifier("history-open-\(session.id.uuidString)")
+                    if session.end != nil {
+                        NavigationLink("Ricollega nomi e varianti allo storico") { TrainingIdentityMigrationView(expected: session) }
+                    }
                     Button("Elimina allenamento", role: .destructive) { deleting = session }
                         .frame(minHeight: 44)
                         .accessibilityLabel("Elimina allenamento del \(PivotDate.shortDate(session.start)) alle \(PivotDate.time(session.start))")

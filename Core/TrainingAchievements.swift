@@ -21,7 +21,7 @@ enum TrainingRecords {
         return key.contains("assisted") || key.contains("assistit") || key.contains("peso tolto")
     }
     static func maximum(_ set: TrainingSet, exercise: TrainingExercise) -> Double? {
-        guard set.done, set.skipped != true, set.resolvedKind != .warmup, !exercise.usesDuration,
+        guard set.done, set.skipped != true, set.resolvedKind != .warmup, !exercise.usesDuration, !exercise.excludesStrengthMetrics,
               !isAssisted(exercise),
               !(exercise.separateSides == true && (set.prescription != nil || set.leftReps != nil || set.rightReps != nil)),
               set.canComplete(exercise) else { return nil }
@@ -33,6 +33,7 @@ enum TrainingRecords {
             .flatMap { log in log.sets.compactMap { maximum($0, exercise: log.exercise) } }.max()
     }
     private static func sameExercise(_ lhs: TrainingExercise, _ rhs: TrainingExercise) -> Bool {
+        if lhs.exerciseID != nil || rhs.exerciseID != nil { return TrainingIdentity.same(lhs, rhs) }
         if let a = lhs.catalogID, let b = rhs.catalogID { return a == b }
         return EventCoalescer.normalized(lhs.name) == EventCoalescer.normalized(rhs.name)
     }

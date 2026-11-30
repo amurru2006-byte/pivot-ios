@@ -99,6 +99,58 @@
     [
       "TrainingProgramTests",
       "testReviewIncludesEveryWeekPhasesTargetsAndCalculatedLoads"
+    ],
+    [
+      "TrainingIdentityTests",
+      "testHighBarImportUsesExistingSquatIdentity"
+    ],
+    [
+      "TrainingIdentityTests",
+      "testPausedHighBarPreservesIdentityWithoutInventingSeconds"
+    ],
+    [
+      "TrainingIdentityTests",
+      "testPausedBenchAndConventionalDeadliftKeepCanonicalMovements"
+    ],
+    [
+      "TrainingIdentityTests",
+      "testUnilateralLegExtensionAndSlowDropShareIdentity"
+    ],
+    [
+      "TrainingIdentityTests",
+      "testMigrationPreservesEverySetAndSessionField"
+    ],
+    [
+      "TrainingIdentityTests",
+      "testMigrationIsIdempotentAndRejectsStaleOrUnconfirmedRequests"
+    ],
+    [
+      "TrainingIdentityTests",
+      "testAliasCaseAndWhitespaceNormalization"
+    ],
+    [
+      "TrainingIdentityTests",
+      "testAmbiguousExistingIdentitiesAreNotMerged"
+    ],
+    [
+      "TrainingIdentityTests",
+      "testExplicitMatchingWinsAndDifferentMovementsStayDistinct"
+    ],
+    [
+      "TrainingIdentityTests",
+      "testVariantsRemainVisibleWhileProgressAggregatesCanonicalHistory"
+    ],
+    [
+      "TrainingIdentityTests",
+      "testWarmupMobilityActivationNeverProduceStrengthMetrics"
+    ],
+    [
+      "TrainingIdentityTests",
+      "testIdentityVariantExternalLoadRoundTripAndLegacyDecode"
+    ],
+    [
+      "TrainingIdentityTests",
+      "testV2NormalizesAliasesWithoutChangingPrescriptionsOrHistory"
     ]
   ],
   "native": [

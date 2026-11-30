@@ -95,7 +95,8 @@ struct TrainingRepProgression {
     }
 
     static func sameIdentity(_ lhs: TrainingExercise, _ rhs: TrainingExercise) -> Bool {
-        lhs.id == rhs.id && lhs.catalogID == rhs.catalogID
+        if lhs.exerciseID != nil || rhs.exerciseID != nil { return TrainingIdentity.same(lhs, rhs) }
+        return lhs.id == rhs.id && lhs.catalogID == rhs.catalogID
             && EventCoalescer.normalized(lhs.name) == EventCoalescer.normalized(rhs.name)
             && lhs.usesDuration == rhs.usesDuration && lhs.separateSides == rhs.separateSides
     }

@@ -18,6 +18,19 @@ struct TrainingExercise: Codable, Identifiable, Equatable {
     var movementPauseSeconds: Double? = nil
     var movementPausePosition: String? = nil
     var progressionRule: TrainingProgressionRule? = nil
+    // id is the row identity (two variants may occur on the same day).
+    var exerciseID: String? = nil
+    var variant: TrainingVariant? = nil
+    var activityRole: TrainingActivityRole? = nil
+    var canonicalID: String { exerciseID ?? id }
+    var variantLabel: String {
+        var v = variant ?? .init()
+        if let seconds = movementPauseSeconds { v.pauseEnabled = true; v.pauseSeconds = seconds }
+        if let position = movementPausePosition { v.pauseEnabled = true; v.pausePosition = position }
+        v.tempo = tempo ?? v.tempo
+        return v.label
+    }
+    var excludesStrengthMetrics: Bool { TrainingIdentity.role(self).map { $0 != .strength } ?? false }
     var prescriptionSummary: String {
         prescribedSets.map { "\($0.count) serie · obiettivi specifici per serie" } ?? "\(sets) serie × \(reps)"
     }
@@ -27,7 +40,8 @@ struct TrainingExercise: Codable, Identifiable, Equatable {
         return ["plank", "front plank", "side plank", "copenhagen plank", "weighted plank", "plank laterale", "wall sit", "sedia al muro"].contains(key)
     }
     var isValid: Bool {
-        !id.isEmpty && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        (exerciseID.map { !$0.isEmpty && $0.count <= 500 } ?? true) && (variant?.isValid ?? true)
+            && !id.isEmpty && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !reps.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && (1...30).contains(sets) && (0...3600).contains(restSeconds)
     }
@@ -137,6 +151,7 @@ struct TrainingSet: Codable, Identifiable, Equatable {
     var note: String? = nil
     var prescription: TrainingSetPrescription? = nil
     var prescribedLoadKg: Double? = nil
+    var externalLoadKg: Double? = nil
     var actualRPE: Double? = nil
     var actualRIR: Double? = nil
     var leftLoadKg: Double? = nil
@@ -151,11 +166,12 @@ struct TrainingSet: Codable, Identifiable, Equatable {
     }
     func canComplete(_ exercise: TrainingExercise) -> Bool {
         guard skipped != true else { return false }
+        if exercise.excludesStrengthMetrics && !exercise.usesDuration && exercise.separateSides != true { return (reps ?? 0) > 0 }
         if exercise.usesDuration {
             let valid = exercise.separateSides == true
                 ? leftSeconds.map { $0 >= 0 } == true && rightSeconds.map { $0 >= 0 } == true && ((leftSeconds ?? 0) + (rightSeconds ?? 0)) > 0
                 : (durationSeconds ?? 0) > 0
-            return valid && (exercise.weightedHold != true || (kg.map { $0.isFinite && $0 >= 0 } ?? false))
+            return valid && (exercise.weightedHold != true || ((externalLoadKg ?? kg).map { $0.isFinite && $0 >= 0 } ?? false))
         }
         if exercise.separateSides == true && (prescription != nil || leftReps != nil || rightReps != nil) {
             let left = leftLoadKg.map { $0.isFinite && $0 >= 0 } == true && (leftReps ?? 0) > 0
@@ -296,13 +312,13 @@ struct TrainingLibrary: Codable {
     var activePlan: TrainingPlan? { plans.first { $0.id == activePlanID } }
     func previous(exerciseID: String, before: Date, excluding sessionID: UUID? = nil) -> TrainingExerciseLog? {
         sessions.filter { $0.id != sessionID && $0.end != nil && $0.start <= before }
-            .sorted { $0.start > $1.start }.compactMap { $0.exercises.first { $0.id == exerciseID && $0.sets.contains(where: \.done) } }.first
+            .sorted { $0.start > $1.start }.compactMap { $0.exercises.first { $0.exercise.canonicalID == exerciseID && $0.sets.contains(where: \.done) } }.first
     }
     func makeSession(plan: TrainingPlan, day: TrainingDay, eventID: String?, now: Date = Date()) -> TrainingSession {
         if let prescribed = TrainingProgramSession.make(plan: plan, day: day, eventID: eventID,
                 increment: loadIncrementKg ?? 2.5, now: now) { return TrainingEdits.preservingCatalogChoices(in: prescribed, library: self) }
         let logs = day.exercises.map { exercise in
-            let last = previous(exerciseID: exercise.id, before: now)
+            let last = previous(exerciseID: exercise.canonicalID, before: now)
             let sets = TrainingSetTemplate.next(previous: last, prescribedWorkingSets: exercise.sets)
             var resolved = exercise
             resolved.isometric = exercise.isometric ?? last?.exercise.isometric
@@ -425,7 +441,7 @@ enum TrainingExport {
         rows.append("Fase dichiarata: \(session.phase?.label ?? "non dichiarata")")
         for log in session.exercises {
             rows.append(log.exercise.prescribedSets == nil ? "\n\(log.exercise.name) · programma \(log.exercise.sets) × \(log.exercise.reps)" : "\n\(log.exercise.name) · \(log.exercise.prescriptionSummary)")
-            if let last = library.previous(exerciseID: log.id, before: session.start, excluding: session.id) {
+            if let last = library.previous(exerciseID: log.exercise.canonicalID, before: session.start, excluding: session.id) {
                 rows.append("Precedente: " + last.sets.filter(\.done).map { (last.exercise.usesDuration || last.exercise.separateSides == true) ? TrainingReports.performance($0, exercise: last.exercise) : "\($0.kg ?? 0) kg × \($0.reps ?? 0)" }.joined(separator: "; "))
             }
             for set in log.sets {

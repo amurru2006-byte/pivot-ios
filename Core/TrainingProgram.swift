@@ -208,8 +208,8 @@ struct TrainingProgram: Codable, Identifiable, Equatable {
                 for exercise in day.exercises {
                     // Repeating an identity is expected; assigning it to a different movement is not.
                     let identity = exercise.catalogID ?? EventCoalescer.normalized(exercise.name)
-                    if let known = identities[exercise.id], known != identity { throw TrainingError.invalidPlan }
-                    identities[exercise.id] = identity
+                    if let known = identities[exercise.canonicalID], known != identity { throw TrainingError.invalidPlan }
+                    identities[exercise.canonicalID] = identity
                     guard exercise.progressionRule?.isValid ?? true,
                           exercise.tempo?.isValid ?? true,
                           exercise.movementPauseSeconds.map({ $0.isFinite && (0...60).contains($0) }) ?? true,
@@ -382,8 +382,11 @@ enum TrainingProgramBudget {
             for (i, p) in sets.enumerated() {
                 let tempo = p.tempo ?? exercise.tempo
                 let pause = p.movementPauseSeconds ?? exercise.movementPauseSeconds ?? 0
-                let repSeconds = max(4, (tempo?.eccentricSeconds ?? 2) + (tempo?.pauseBottomSeconds ?? 0) + pause
-                    + (tempo?.concentricSeconds ?? 1) + (tempo?.pauseTopSeconds ?? 0))
+                let eccentric: Double = tempo?.eccentricSeconds ?? 2
+                let bottom: Double = tempo?.pauseBottomSeconds ?? 0
+                let concentric: Double = tempo?.concentricSeconds ?? 1
+                let top: Double = tempo?.pauseTopSeconds ?? 0
+                let repSeconds: Double = max(4.0, eccentric + bottom + pause + concentric + top)
                 let sides = exercise.separateSides == true && p.side == nil ? 2.0 : 1.0
                 seconds += Double(p.targetDurationSeconds ?? 0) * sides
                 seconds += Double(p.targetRepMax ?? p.targetReps ?? 0) * repSeconds * (exercise.usesDuration ? 0 : sides)
