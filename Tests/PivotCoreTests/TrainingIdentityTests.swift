@@ -99,6 +99,12 @@ final class TrainingIdentityTests: XCTestCase {
         var catalogSelection = exercise("Panca piana con bilanciere", id: "catalog:bench")
         catalogSelection.catalogID = "Barbell_Bench_Press_-_Medium_Grip"
         XCTAssertEqual(TrainingIdentity.match(catalogSelection, library: italian).target.canonicalID, "existing-squat")
+        var inconsistent = exercise("Ankle Rocks"); inconsistent.exerciseID = "existing-squat"
+        let byExistingID = TrainingIdentity.match(inconsistent, library: history()).target
+        XCTAssertEqual(byExistingID.name, "Barbell Squat"); XCTAssertFalse(byExistingID.excludesStrengthMetrics)
+        inconsistent.name = "Paused Conventional Deadlift"
+        let noWrongVariant = TrainingIdentity.match(inconsistent, library: history()).target
+        XCTAssertNil(noWrongVariant.variant?.stance); XCTAssertNil(noWrongVariant.variant?.pauseEnabled)
         for name in ["Lat Machine", "Assisted Pull Up", "Romanian Deadlift"] {
             let original = exercise(name, id: name)
             XCTAssertEqual(TrainingIdentity.match(original, library: history()).target, original)

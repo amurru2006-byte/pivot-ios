@@ -155,12 +155,13 @@ enum TrainingIdentity {
         } else if let overrideID { result.exerciseID = overrideID }
         if !ambiguous {
             let sourceEntry = self.entry(named: original.name)
-            result.variant = sourceEntry?.key == entry?.key ? inferredVariant(original.name, existing: original.variant) : original.variant
+            let targetEntry = self.entry(named: result.name) ?? entries.first { $0.catalogID != nil && $0.catalogID == result.catalogID }
+            result.variant = sourceEntry?.key == targetEntry?.key ? inferredVariant(original.name, existing: original.variant) : original.variant
             if result.name != original.name {
                 var variant = result.variant ?? .init(); variant.originalImportName = original.variant?.originalImportName ?? original.name
                 result.variant = variant
             }
-            result.activityRole = original.activityRole ?? entry?.role
+            result.activityRole = original.activityRole ?? targetEntry?.role
         }
         return .init(occurrenceID: original.id, sourceName: original.name, target: result, ambiguous: ambiguous)
     }
