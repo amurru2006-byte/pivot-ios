@@ -62,7 +62,9 @@ jobs:
           retention-days: 7
           if-no-files-found: error
   ui:
-    needs: core
+    # Finish the two short native gates before requesting the long UI runners.
+    # This bounds simultaneous ARM demand to two without dropping any gate.
+    needs: [core, document-native, eventkit-roundtrip]
     # Standard free Apple Silicon macOS 26 image; retain the required iOS 26+ floor.
     # macOS 15 ARM jobs were cancelled by GitHub before tests due to runner capacity.
     # Intel simulator discovery / AX startup failed before executing tests.

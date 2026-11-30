@@ -6,9 +6,14 @@ extension XCTestCase {
     /// Never retry the touch or set state through a fixture to make a test pass.
     func tapVisibleSwitchOnce(_ element: XCUIElement, to enabled: Bool, in app: XCUIApplication,
                               useAppCoordinates: Bool = false,
+                              touchCurrentKnob: Bool = false, blockingAlert: XCUIElement? = nil,
                               file: StaticString = #filePath, line: UInt = #line) {
         scrollControlIntoView(element, in: app, file: file, line: line)
-        let before = enabled ? "0" : "1", after = enabled ? "1" : "0"
+        let before = enabled ? "0" : "1"
+        let after = enabled ? "1" : "0"
+        if let blockingAlert, blockingAlert.exists {
+            XCTFail("The expected rejection alert must not already be visible", file: file, line: line); return
+        }
         guard element.value as? String == before, element.isEnabled, element.isHittable,
               let snapshot = try? element.snapshot() else {
             XCTFail("Switch must be visible, enabled and in its expected initial state", file: file, line: line); return
@@ -52,7 +57,10 @@ extension XCTestCase {
             }
             thumb = native
         }
-        let dx = (thumb.midX - snapshot.frame.minX) / snapshot.frame.width
+        let knobInset = min(thumb.width / 2, thumb.height * 0.75)
+        let currentKnobX = enabled ? thumb.minX + knobInset : thumb.maxX - knobInset
+        let touchX = touchCurrentKnob ? currentKnobX : thumb.midX
+        let dx = (touchX - snapshot.frame.minX) / snapshot.frame.width
         let dy = (thumb.midY - snapshot.frame.minY) / snapshot.frame.height
         guard dx.isFinite, dy.isFinite, (0...1).contains(dx), (0...1).contains(dy) else {
             XCTFail("Switch thumb is outside its visible wrapper", file: file, line: line); return
@@ -70,6 +78,13 @@ extension XCTestCase {
                 .withOffset(CGVector(dx: x - screen.minX, dy: thumb.midY - screen.minY)).tap()
         } else {
             element.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy)).tap()
+        }
+        if let blockingAlert {
+            // A protected action opens a real modal rather than changing state.
+            // Do not query the occluded switch until the caller dismisses the alert;
+            // the caller retains its original post-dismissal state assertion.
+            XCTAssertTrue(blockingAlert.waitForExistence(timeout: 15), "Expected rejection alert", file: file, line: line)
+            return
         }
         let changed = expectation(for: NSPredicate(format: "value == %@", after), evaluatedWith: element)
         wait(for: [changed], timeout: 8)

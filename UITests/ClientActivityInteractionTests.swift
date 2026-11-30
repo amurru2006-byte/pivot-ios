@@ -12,8 +12,9 @@ final class ClientActivityInteractionTests: XCTestCase {
         let active = app.buttons["client-detail-55555555-5555-4555-8555-555555555551"]
         scrollControlIntoView(active, in: app); active.tap()
         let toggle = app.switches["client-active-toggle"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 8)); scrollControlIntoView(toggle, in: app); toggle.tap()
         let warning = app.alerts["Contatto ancora attivo"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 8))
+        tapVisibleSwitchOnce(toggle, to: false, in: app, touchCurrentKnob: true, blockingAlert: warning)
         XCTAssertTrue(warning.waitForExistence(timeout: 15))
         XCTAssertTrue(warning.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Lezione Contatto Attivo QA")).firstMatch.exists)
         warning.buttons["Va bene"].tap(); XCTAssertEqual(toggle.value as? String, "1")
@@ -25,7 +26,8 @@ final class ClientActivityInteractionTests: XCTestCase {
         scrollControlIntoView(inactive, in: app); inactive.tap()
         XCTAssertTrue(app.staticTexts["student-balance-total"].waitForExistence(timeout: 8))
         assertOutstandingBalance(app)
-        scrollControlIntoView(toggle, in: app); XCTAssertEqual(toggle.value as? String, "0"); toggle.tap()
+        scrollControlIntoView(toggle, in: app); XCTAssertEqual(toggle.value as? String, "0")
+        tapVisibleSwitchOnce(toggle, to: true, in: app, touchCurrentKnob: true)
         XCTAssertEqual(toggle.value as? String, "1")
         app.terminate(); app.launch()
         XCTAssertTrue(app.tabBars.buttons["Entrate"].waitForExistence(timeout: 15)); app.tabBars.buttons["Entrate"].tap()
