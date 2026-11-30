@@ -149,7 +149,7 @@ struct ExerciseGalleryView: View {
                 let active = library.activePlan.map { [$0] } ?? []
                 let plans = active + library.plans.filter { $0.id != library.activePlanID }
                 for plan in plans {
-                    for day in TrainingDayOrder.corrected(plan.payload.days) {
+                    for day in plan.program?.weeks.flatMap(\.days) ?? plan.orderedDays {
                         for exercise in day.exercises where seen.insert(exercise.id).inserted { result.append(exercise) }
                     }
                 }
@@ -286,6 +286,9 @@ struct ExerciseStatisticsView: View {
             }
             Text("Le aree evidenziate indicano i gruppi coinvolti, non misurano la tua attivazione. La tecnica e gli adattamenti si verificano con il coach. Le foto dimostrative della 7.3 vengono caricate da GitHub senza inviare il tuo storico.").font(.caption).foregroundStyle(PivotTheme.muted)
             ExerciseTechniqueCard(exercise: displayedExercise, catalog: catalogEntry)
+            if exercise.separateSides == true && !exercise.usesDuration && exercise.prescribedSets != nil {
+                Text("Carichi sempre per lato. Il miglior carico è il massimo di un singolo lato, mai SX + DX. Il volume somma soltanto il lavoro kg·ripetizioni dei due lati; non viene stimato un 1RM bilaterale.").font(.caption).foregroundStyle(PivotTheme.muted)
+            }
             if !exercise.coachNotes.isEmpty {
                 PivotCard { Text("Indicazioni del PT").font(.headline); Text(exercise.coachNotes).font(.subheadline) }
             }

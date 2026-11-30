@@ -30,7 +30,7 @@ struct TrainingRest: Codable, Equatable {
 enum TrainingIsometry {
     static func isLegacy(_ log: TrainingExerciseLog, set: TrainingSet, tip: String = "") -> Bool {
         let notes = EventCoalescer.normalized(log.exercise.coachNotes + " " + log.notes + " " + tip)
-        return EventCoalescer.normalized(log.exercise.name).contains("copenhagen")
+        return set.prescription == nil && log.exercise.prescribedSets == nil && EventCoalescer.normalized(log.exercise.name).contains("copenhagen")
             && notes.contains("kg sono secondi") && set.durationSeconds == nil && set.leftSeconds == nil && set.rightSeconds == nil
             && set.kg.map { $0.isFinite && $0 > 0 && $0 <= 86400 } == true && set.reps == 2
     }
@@ -78,11 +78,14 @@ enum TrainingSetEntry {
         var kind: TrainingSetKind
         var additional: Bool
         var failure: Bool
+        var side: TrainingSide?
+        var attempt: TrainingAttemptRole?
     }
 
     private static func positions(_ log: TrainingExerciseLog) -> [Position: [TrainingSet]] {
         Dictionary(grouping: TrainingSetTemplate.markingOrigins(log.sets, prescribedWorkingSets: log.exercise.sets)) {
-            Position(kind: $0.resolvedKind, additional: $0.isAdditional == true, failure: $0.reachesFailure)
+            Position(kind: $0.resolvedKind, additional: $0.isAdditional == true, failure: $0.reachesFailure,
+                     side: $0.prescription?.side, attempt: $0.prescription?.attemptRole)
         }
     }
 
@@ -117,6 +120,13 @@ enum TrainingSetEntry {
 
     static func target(for index: Int, in log: TrainingExerciseLog) -> Target? {
         let exercise = log.exercise
+        if log.sets.indices.contains(index), let p = log.sets[index].prescription {
+            let quick: [Int]
+            if !exercise.usesDuration, exercise.separateSides != true, p.attemptRole == nil, let low = p.targetReps,
+               let high = p.targetRepMax, high >= low, high - low < 5 { quick = Array(low...high) }
+            else { quick = [] }
+            return Target(label: TrainingPrescriptionText.label(p, exercise: exercise, loadKg: log.sets[index].prescribedLoadKg), quickReps: quick)
+        }
         guard log.sets.indices.contains(index), log.sets[index].resolvedKind != .warmup,
               log.sets[index].isAdditional != true else { return nil }
         let position = log.sets[..<index].filter { $0.resolvedKind != .warmup && $0.isAdditional != true }.count
@@ -165,8 +175,12 @@ enum TrainingSetEntry {
             set.rightSeconds = previous.rightSeconds
             if log.exercise.weightedHold == true { set.kg = previous.kg }
         } else {
-            set.kg = previous.kg
-            set.reps = previous.reps
+            if log.exercise.separateSides == true && log.sets[index].prescription != nil {
+                set.leftLoadKg = previous.leftLoadKg; set.leftReps = previous.leftReps
+                set.rightLoadKg = previous.rightLoadKg; set.rightReps = previous.rightReps
+            } else {
+                set.kg = previous.kg; set.reps = previous.reps
+            }
             if set.resolvedKind == .warmup {
                 set.loadFraction = nil
                 if let kg = set.kg, let workingLoad = TrainingSetTemplate.workingLoad(log.sets), kg / workingLoad <= 1.5 {
@@ -187,6 +201,13 @@ enum TrainingReports {
         if exercise.usesDuration {
             let duration = exercise.separateSides == true ? "Sx \(set.leftSeconds.map(String.init) ?? "-") s / Dx \(set.rightSeconds.map(String.init) ?? "-") s" : "\(set.durationSeconds.map(String.init) ?? "-") s"
             return duration + (exercise.weightedHold == true ? " · zavorra \(set.kg.map { $0.formatted() } ?? "-") kg" : "")
+        }
+        if exercise.separateSides == true && (set.prescription != nil || set.leftReps != nil || set.rightReps != nil) {
+            let left = "Sx \(set.leftLoadKg.map { $0.formatted() } ?? "—") kg × \(set.leftReps.map(String.init) ?? "—")"
+            let right = "Dx \(set.rightLoadKg.map { $0.formatted() } ?? "—") kg × \(set.rightReps.map(String.init) ?? "—")"
+            if set.prescription?.side == .left { return left }
+            if set.prescription?.side == .right { return right }
+            return left + " / " + right
         }
         return "\(set.kg.map { $0.formatted() } ?? "-") kg x \(set.reps.map(String.init) ?? "-") Reps"
     }

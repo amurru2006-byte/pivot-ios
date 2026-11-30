@@ -1,0 +1,146 @@
+import Foundation
+
+/// Separate version dispatch: V1 keeps its original wire schema and legacy corrections.
+enum TrainingPDFImport {
+    static func parse(_ text: String) throws -> TrainingPlan {
+        if text.contains(TrainingPDFFormatV2.begin) {
+            guard !text.contains(TrainingPDFFormat.begin) else { throw TrainingError.invalidPlan }
+            return try TrainingPDFFormatV2.parse(text).plan()
+        }
+        return TrainingPlan(payload: try TrainingPDFFormat.parse(text), document: nil)
+    }
+}
+
+enum TrainingPDFFormatV2 {
+    static let begin = "PIVOT-WORKOUT-V2"
+    static let end = "END-PIVOT-WORKOUT"
+    static func parse(_ text: String) throws -> TrainingProgram {
+        guard text.utf8.count <= 8 * 1024 * 1024,
+              text.components(separatedBy: begin).count == 2,
+              text.components(separatedBy: end).count == 2,
+              let from = text.range(of: begin), let to = text.range(of: end, range: from.upperBound..<text.endIndex) else { throw TrainingError.invalidPlan }
+        let encoded = text[from.upperBound..<to.lowerBound].filter { !$0.isWhitespace }
+        guard encoded.count <= 6 * 1024 * 1024, let bytes = Data(base64Encoded: String(encoded)) else { throw TrainingError.invalidPlan }
+        do {
+            let program = try JSONDecoder().decode(TrainingProgram.self, from: bytes)
+            try program.validate()
+            return program
+        } catch { throw TrainingError.invalidPlan }
+    }
+    static func encodedBlock(_ program: TrainingProgram) throws -> String {
+        try program.validate()
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        let bytes = try encoder.encode(program)
+        guard bytes.base64EncodedString().count <= 6 * 1024 * 1024 else { throw TrainingError.invalidPlan }
+        return begin + "\n" + bytes.base64EncodedString() + "\n" + end
+    }
+}
+
+enum TrainingSetV2Validation {
+    static func valid(_ set: TrainingSet, exercise: TrainingExercise) -> Bool {
+        guard TrainingPrescriptionValidation.effort(rpe: set.actualRPE, rir: set.actualRIR),
+              [set.leftLoadKg, set.rightLoadKg, set.prescribedLoadKg].allSatisfy({ $0.map { $0.isFinite && (0...2000).contains($0) } ?? true }),
+              [set.leftReps, set.rightReps].allSatisfy({ $0.map { (0...1000).contains($0) } ?? true }),
+              set.prescription?.isValid ?? true else { return false }
+        if let p = set.prescription {
+            guard set.resolvedKind == p.kind else { return false }
+            if exercise.separateSides == true && !exercise.usesDuration {
+                guard set.kg == nil, set.reps == nil else { return false }
+                if p.side == .left && (set.rightLoadKg != nil || set.rightReps != nil) { return false }
+                if p.side == .right && (set.leftLoadKg != nil || set.leftReps != nil) { return false }
+            }
+            if p.attemptRole == nil { return set.attemptOutcome == nil }
+            guard !exercise.usesDuration, exercise.separateSides != true else { return false }
+            if set.attemptOutcome == .notAttempted { return p.attemptRole == .thirdAttempt && !set.done }
+            if set.done { return set.canComplete(exercise) }
+        }
+        return set.attemptOutcome == nil || set.prescription?.attemptRole != nil
+    }
+}
+
+enum TrainingPrescriptionText {
+    static func label(_ p: TrainingSetPrescription, exercise: TrainingExercise, loadKg: Double?) -> String {
+        var parts = [p.kind.label]
+        if p.loadChangeBefore == true { parts.append("cambio carico prima della serie") }
+        if let side = p.side { parts.append(side == .left ? "sinistra" : "destra") }
+        if let role = p.attemptRole { parts.append(role.rawValue) }
+        if let reps = p.targetReps {
+            parts.append((p.targetRepMax.map { "\(reps)–\($0)" } ?? "\(reps)") + " rip.")
+        }
+        if let duration = p.targetDurationSeconds { parts.append("\(duration) s\(exercise.separateSides == true ? " per lato" : "")") }
+        if let percent = p.targetPercentOfTrainingMax { parts.append("\(percent.formatted())% TM") }
+        if let kg = loadKg ?? p.targetLoadKg { parts.append("\(kg.formatted()) kg") }
+        if p.targetLoadKg == nil && p.targetPercentOfTrainingMax == nil { parts.append("carico non prescritto") }
+        if let rpe = p.targetRPE { parts.append("RPE \(rpe.formatted())") }
+        if let rir = p.targetRIR { parts.append("RIR \(rir.formatted())") }
+        if let tempo = p.tempo ?? exercise.tempo { parts.append("tempo \(tempo.label)") }
+        if let pause = p.movementPauseSeconds ?? exercise.movementPauseSeconds {
+            parts.append("pausa nel movimento \(pause.formatted()) s " + (p.movementPausePosition ?? exercise.movementPausePosition ?? ""))
+        } else if let position = p.movementPausePosition ?? exercise.movementPausePosition {
+            parts.append("pausa nel movimento: \(position) · durata non indicata")
+        }
+        parts.append("rec. \(p.restSeconds ?? exercise.restSeconds) s")
+        if let round = p.roundNumber { parts.append("round \(round), ordine \(p.sequenceOrder ?? 0); recupero a fine round") }
+        if let parent = p.dropSetParentSetID { parts.append("drop della serie \(parent.uuidString)") }
+        return parts.joined(separator: " · ")
+    }
+
+    static func review(_ program: TrainingProgram, increment: Double) -> [String] {
+        var lines = ["\(program.weeks.count) settimane · \(program.weeks.reduce(0) { $0 + $1.days.count }) sedute"]
+        for key in program.trainingMaxes.keys.sorted() { lines.append("TM iniziale \(key): \(program.trainingMaxes[key]!.formatted()) kg") }
+        lines.append("Arrotondamento percentuali: \(increment.formatted()) kg")
+        for block in program.blocks ?? [] { lines.append("Blocco \(block.name): " + block.weekIDs.joined(separator: ", ")) }
+        for week in program.weeks {
+            lines.append("W\(week.weekNumber) · \(week.name) · \(week.phase.label) · \(week.days.count) sedute")
+            if let maxes = week.trainingMaxes {
+                for key in maxes.keys.sorted() { lines.append("TM W\(week.weekNumber) \(key): \(maxes[key]!.formatted()) kg") }
+            }
+            if let notes = week.notes { lines.append(notes) }
+            for day in week.days {
+                let duration = TrainingProgramBudget.minutes(day).map { "stima prudente \($0) min" } ?? "durata non stimabile: reps o durata mancanti"
+                lines.append("\(day.name) · \(duration)" + (day.targetDurationMinutes.map { " / budget \($0) min" } ?? ""))
+                if let minutes = TrainingProgramBudget.minutes(day), let target = day.targetDurationMinutes, minutes > target {
+                    lines.append("Avviso: durata prevista oltre il budget; nessun esercizio viene eliminato.")
+                }
+                if let phase = day.phase { lines.append("Contesto giornata: \(phase.label)") }
+                for exercise in day.exercises {
+                    lines.append("\(exercise.name) · \(exercise.sets) serie\(exercise.usesDuration ? " · isometria" : "")\(exercise.separateSides == true ? " · monolaterale" : "")")
+                    for (i, p) in (exercise.prescribedSets ?? []).enumerated() {
+                        lines.append("S\(i + 1): " + label(p, exercise: exercise, loadKg: TrainingLoad.resolve(p, exercise: exercise, maxes: program.maxes(for: week), increment: increment)))
+                    }
+                    if let rule = exercise.progressionRule { lines.append("Double progression \(rule.repMin)–\(rule.repMax) · RIR \(rule.targetRIR.formatted())–\((rule.targetRIRMax ?? rule.targetRIR).formatted()) · incremento da confermare \(rule.loadIncrement.formatted()) kg") }
+                }
+            }
+        }
+        return lines
+    }
+}
+
+struct TrainingCheckpointObservation: Identifiable {
+    var id: UUID { self.set.id }
+    var date: Date
+    var weekNumber: Int?
+    var set: TrainingSet
+    var estimatedMax: Double?
+}
+
+enum TrainingCheckpoint {
+    static func observations(key: String, planID: UUID, afterWeek: Int, library: TrainingLibrary) -> [TrainingCheckpointObservation] {
+        library.sessions.filter { $0.planID == planID && $0.end != nil && ($0.programWeekNumber ?? Int.max) <= afterWeek }
+            .sorted { $0.start > $1.start }.flatMap { session in
+                session.exercises.filter { $0.skipped != true }.flatMap { log in
+                    log.sets.filter { $0.done && $0.skipped != true && ($0.prescription?.trainingMaxKey ?? log.exercise.trainingMaxKey) == key && $0.resolvedKind != .warmup && $0.resolvedKind != .dropSet }
+                        .map { TrainingCheckpointObservation(date: session.start, weekNumber: session.programWeekNumber, set: $0,
+                                                            estimatedMax: TrainingRecords.maximum($0, exercise: log.exercise)) }
+                }
+            }
+    }
+    // Optional conservative proposal, never a write or a prescription of a PR.
+    static func proposal(observations: [TrainingCheckpointObservation], current: Double, increment: Double) -> Double? {
+        let recent = observations.prefix(12).compactMap(\.estimatedMax)
+        guard recent.count >= 3 else { return nil }
+        let sorted = recent.sorted(), median = sorted[sorted.count / 2]
+        guard let proposed = TrainingLoad.rounded(median * 0.9, increment: increment), proposed > current else { return nil }
+        return min(proposed, TrainingLoad.rounded(current * 1.05, increment: increment) ?? current)
+    }
+}

@@ -14,16 +14,23 @@ enum TrainingCompletion {
         let result: Outcome
         if set.isResolved {
             set.done = false; set.skipped = nil; set.completedAt = nil
-            if session.rest?.setID == set.id { session.rest = nil }
+            if TrainingSequence.members(of: set, in: session.exercises[exerciseIndex]).contains(where: { $0.id == session.rest?.setID }) { session.rest = nil }
             result = .reopened
         } else if set.explicitlySkippedHold(exercise) {
             set.skipped = true; set.done = false; set.completedAt = nil
             result = .skipped
+        } else if set.prescription?.attemptRole == .thirdAttempt && set.attemptOutcome == .notAttempted {
+            guard TrainingSequence.canPerform(set, in: session.exercises[exerciseIndex]) else { return .invalid }
+            set.skipped = true; set.done = false; set.completedAt = nil
+            result = .skipped
         } else if set.canComplete(exercise) {
+            guard TrainingSequence.canPerform(set, in: session.exercises[exerciseIndex]) else { return .invalid }
             finishRest(in: &session, now: now)
             set.done = true; set.skipped = nil; set.completedAt = now
-            let seconds = set.restSeconds ?? exercise.restSeconds
-            session.rest = seconds > 0 && session.end == nil ? .init(exerciseID: exercise.id, setID: set.id, seconds: seconds, now: now) : nil
+            let log = session.exercises[exerciseIndex]
+            let seconds = TrainingSequence.restSeconds(after: set, in: log)
+            session.rest = TrainingSequence.startsRest(after: set, in: log) && seconds > 0 && session.end == nil
+                ? .init(exerciseID: exercise.id, setID: set.id, seconds: seconds, now: now) : nil
             result = .performed
         } else { return .invalid }
         session.exercises[exerciseIndex].sets[setIndex] = set

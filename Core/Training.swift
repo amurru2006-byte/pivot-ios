@@ -12,6 +12,15 @@ struct TrainingExercise: Codable, Identifiable, Equatable {
     var isometric: Bool? = nil
     var separateSides: Bool? = nil
     var weightedHold: Bool? = nil
+    var prescribedSets: [TrainingSetPrescription]? = nil
+    var trainingMaxKey: String? = nil
+    var tempo: TrainingTempo? = nil
+    var movementPauseSeconds: Double? = nil
+    var movementPausePosition: String? = nil
+    var progressionRule: TrainingProgressionRule? = nil
+    var prescriptionSummary: String {
+        prescribedSets.map { "\($0.count) serie · obiettivi specifici per serie" } ?? "\(sets) serie × \(reps)"
+    }
     var usesDuration: Bool {
         if let isometric { return isometric }
         let key = EventCoalescer.normalized(name)
@@ -29,6 +38,7 @@ struct TrainingDay: Codable, Identifiable, Equatable {
     var name: String
     var exercises: [TrainingExercise]
     var phase: TrainingPhase? = nil
+    var targetDurationMinutes: Int? = nil
 }
 
 struct TrainingPlanPayload: Codable, Equatable {
@@ -70,6 +80,9 @@ struct TrainingPlan: Codable, Identifiable {
     var document: StudyDocument?
     var importedAt = Date()
     var revisions: [TrainingPlanRevision]? = nil
+    var program: TrainingProgram? = nil
+    var selectedWeekID: String? = nil
+    var orderedDays: [TrainingDay] { program == nil ? TrainingDayOrder.corrected(payload.days) : payload.days }
 }
 
 struct TrainingPlanRevision: Codable, Identifiable {
@@ -77,10 +90,12 @@ struct TrainingPlanRevision: Codable, Identifiable {
     var payload: TrainingPlanPayload
     var date: Date
     var note: String
+    var program: TrainingProgram? = nil
+    var selectedWeekID: String? = nil
 }
 
 enum TrainingSetKind: String, Codable, CaseIterable, Identifiable {
-    case warmup, working, backoff, superset, dropSet
+    case warmup, working, backoff, superset, dropSet, testAttempt
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -89,6 +104,7 @@ enum TrainingSetKind: String, Codable, CaseIterable, Identifiable {
         case .backoff: return "Back-off"
         case .superset: return "Superset"
         case .dropSet: return "Drop set"
+        case .testAttempt: return "Tentativo 1RM"
         }
     }
 }
@@ -119,6 +135,15 @@ struct TrainingSet: Codable, Identifiable, Equatable {
     var legacyReps: Int? = nil
     var skipped: Bool? = nil
     var note: String? = nil
+    var prescription: TrainingSetPrescription? = nil
+    var prescribedLoadKg: Double? = nil
+    var actualRPE: Double? = nil
+    var actualRIR: Double? = nil
+    var leftLoadKg: Double? = nil
+    var leftReps: Int? = nil
+    var rightLoadKg: Double? = nil
+    var rightReps: Int? = nil
+    var attemptOutcome: TrainingAttemptOutcome? = nil
     var isResolved: Bool { done || skipped == true }
     func explicitlySkippedHold(_ exercise: TrainingExercise) -> Bool {
         guard exercise.usesDuration else { return false }
@@ -131,6 +156,18 @@ struct TrainingSet: Codable, Identifiable, Equatable {
                 ? leftSeconds.map { $0 >= 0 } == true && rightSeconds.map { $0 >= 0 } == true && ((leftSeconds ?? 0) + (rightSeconds ?? 0)) > 0
                 : (durationSeconds ?? 0) > 0
             return valid && (exercise.weightedHold != true || (kg.map { $0.isFinite && $0 >= 0 } ?? false))
+        }
+        if exercise.separateSides == true && (prescription != nil || leftReps != nil || rightReps != nil) {
+            let left = leftLoadKg.map { $0.isFinite && $0 >= 0 } == true && (leftReps ?? 0) > 0
+            let right = rightLoadKg.map { $0.isFinite && $0 >= 0 } == true && (rightReps ?? 0) > 0
+            if prescription?.side == .left { return left }
+            if prescription?.side == .right { return right }
+            return left && right
+        }
+        if prescription?.attemptRole != nil {
+            guard kg.map({ $0.isFinite && $0 > 0 }) == true else { return false }
+            if attemptOutcome == .failed { return reps == 0 }
+            return attemptOutcome == .success && reps == 1
         }
         return kg.map { $0.isFinite && $0 >= 0 } == true && (reps ?? 0) > 0
     }
@@ -176,7 +213,7 @@ enum TrainingSetTemplate {
             if old.done, old.resolvedKind == .warmup, fraction == nil, let kg = old.kg, let oldTarget, oldTarget > 0 {
                 fraction = kg / oldTarget
             }
-            var next = TrainingSet(number: offset + 1, kg: old.done ? old.kg : nil, reps: old.done ? old.reps : nil, kind: old.resolvedKind,
+            var next = TrainingSet(number: offset + 1, kg: old.done ? old.kg : nil, reps: old.done ? old.reps : nil, kind: old.resolvedKind == .testAttempt ? .working : old.resolvedKind,
                                toFailure: old.toFailure, supersetGroup: old.supersetGroup, loadFraction: fraction,
                                isAdditional: old.isAdditional)
             next.durationSeconds = old.done ? old.durationSeconds : nil
@@ -196,13 +233,13 @@ enum TrainingSetTemplate {
     static func rememberWarmupFractions(in sets: inout [TrainingSet]) {
         guard let target = workingLoad(sets), target > 0 else { return }
         for index in sets.indices where sets[index].resolvedKind == .warmup && sets[index].skipped != true {
-            if let kg = sets[index].kg, kg > 0 { sets[index].loadFraction = kg / target }
+            if sets[index].prescription == nil, let kg = sets[index].kg, kg > 0 { sets[index].loadFraction = kg / target }
         }
     }
     static func rescaleWarmups(in sets: inout [TrainingSet], workingLoad: Double?) {
         guard let workingLoad, workingLoad > 0 else { return }
         for index in sets.indices where sets[index].resolvedKind == .warmup && !sets[index].done && sets[index].skipped != true {
-            guard let fraction = sets[index].loadFraction, fraction.isFinite, fraction > 0 else { continue }
+            guard sets[index].prescription == nil, let fraction = sets[index].loadFraction, fraction.isFinite, fraction > 0 else { continue }
             sets[index].kg = roundedPlateLoad(workingLoad * fraction)
         }
     }
@@ -239,6 +276,12 @@ struct TrainingSession: Codable, Identifiable, Equatable {
     var phase: TrainingPhase? = nil
     var durationExcluded: Bool? = nil
     var durationPrediction: TrainingDurationPrediction? = nil
+    var programID: UUID? = nil
+    var programWeekID: String? = nil
+    var programWeekNumber: Int? = nil
+    var trainingMaxSnapshot: [String: Double]? = nil
+    var loadIncrementKg: Double? = nil
+    var programName: String? = nil
 }
 
 struct TrainingLibrary: Codable {
@@ -249,12 +292,15 @@ struct TrainingLibrary: Codable {
     var achievements: [TrainingAchievement]? = nil
     // Optional for compatibility; health reports are separate from workout logs.
     var concerns: [TrainingConcern]? = nil
+    var loadIncrementKg: Double? = nil
     var activePlan: TrainingPlan? { plans.first { $0.id == activePlanID } }
     func previous(exerciseID: String, before: Date, excluding sessionID: UUID? = nil) -> TrainingExerciseLog? {
         sessions.filter { $0.id != sessionID && $0.end != nil && $0.start <= before }
             .sorted { $0.start > $1.start }.compactMap { $0.exercises.first { $0.id == exerciseID && $0.sets.contains(where: \.done) } }.first
     }
     func makeSession(plan: TrainingPlan, day: TrainingDay, eventID: String?, now: Date = Date()) -> TrainingSession {
+        if let prescribed = TrainingProgramSession.make(plan: plan, day: day, eventID: eventID,
+                increment: loadIncrementKg ?? 2.5, now: now) { return TrainingEdits.preservingCatalogChoices(in: prescribed, library: self) }
         let logs = day.exercises.map { exercise in
             let last = previous(exerciseID: exercise.id, before: now)
             let sets = TrainingSetTemplate.next(previous: last, prescribedWorkingSets: exercise.sets)
@@ -268,6 +314,7 @@ struct TrainingLibrary: Codable {
                                phase: TrainingPhase.resolved(plan: plan.payload, day: day))
     }
     func validate() throws {
+        guard loadIncrementKg.map({ TrainingLoad.rounded(0, increment: $0) != nil }) ?? true else { throw TrainingError.invalidPlan }
         if let concerns {
             guard concerns.count <= 500, Set(concerns.map(\.id)).count == concerns.count,
                   concerns.allSatisfy(\.isValid) else { throw TrainingConcerns.ConcernError.invalid }
@@ -277,7 +324,15 @@ struct TrainingLibrary: Codable {
               Set(sessions.map(\.id)).count == sessions.count else { throw TrainingError.invalidPlan }
         for plan in plans {
             try plan.payload.validate()
-            for revision in plan.revisions ?? [] { try revision.payload.validate() }
+            if let program = plan.program {
+                try program.validate()
+                guard let week = program.weeks.first(where: { $0.id == plan.selectedWeekID }),
+                      plan.payload == program.projection(week) else { throw TrainingError.invalidPlan }
+            }
+            for revision in plan.revisions ?? [] {
+                try revision.payload.validate()
+                if let program = revision.program { try program.validate() }
+            }
         }
         if let achievements {
             guard achievements.count <= 500, Set(achievements.map(\.id)).count == achievements.count,
@@ -287,6 +342,13 @@ struct TrainingLibrary: Codable {
                     && ($0.kind != .rank || ($0.rankLevel != nil && $0.benchmark != nil)) }) else { throw TrainingError.invalidPlan }
         }
         for session in sessions {
+            if session.programID != nil {
+                guard session.programWeekID.map({ !$0.isEmpty }) == true,
+                      session.programWeekNumber.map({ (1...52).contains($0) }) == true,
+                      let maxes = session.trainingMaxSnapshot,
+                      maxes.allSatisfy({ !$0.key.isEmpty && $0.value.isFinite && (0.1...2000).contains($0.value) }),
+                      session.loadIncrementKg.map({ TrainingLoad.rounded(0, increment: $0) != nil }) == true else { throw TrainingError.invalidPlan }
+            }
             guard session.durationPrediction.map(\.isValid) ?? true,
                   session.durationPrediction.map({ !$0.sampleIDs.contains(session.id) }) ?? true,
                   session.end.map({ $0 >= session.start }) ?? true,
@@ -297,6 +359,15 @@ struct TrainingLibrary: Codable {
                       session.exercises.contains(where: { $0.id == rest.exerciseID && $0.sets.contains { $0.id == rest.setID } }) else { throw TrainingError.invalidPlan }
             }
             for log in session.exercises {
+                if let prescribed = log.exercise.prescribedSets {
+                    let captured = log.sets.compactMap(\.prescription)
+                    guard captured == prescribed, TrainingPrescriptionValidation.sets(captured, exercise: log.exercise,
+                        maxes: session.trainingMaxSnapshot ?? [:]) else { throw TrainingError.invalidPlan }
+                    for set in log.sets where set.prescription != nil {
+                        guard set.prescribedLoadKg == TrainingLoad.resolve(set.prescription!, exercise: log.exercise,
+                            maxes: session.trainingMaxSnapshot ?? [:], increment: session.loadIncrementKg ?? 2.5) else { throw TrainingError.invalidPlan }
+                    }
+                }
                 guard log.exercise.isValid, (1...60).contains(log.sets.count), Set(log.sets.map(\.number)).count == log.sets.count,
                       !(log.skipped == true && log.sets.contains(where: \.done)),
                       (log.skipReason?.count ?? 0) <= 2000,
@@ -310,8 +381,9 @@ struct TrainingLibrary: Codable {
                           && (set.restSeconds.map { (0...3600).contains($0) } ?? true)
                           && (set.actualRestSeconds.map { $0 >= 0 } ?? true)
                           && (set.note?.count ?? 0) <= TrainingSetEntry.noteLimit
+                          && TrainingSetV2Validation.valid(set, exercise: log.exercise)
                           && !(set.done && set.skipped == true)
-                          && (!set.done || set.canComplete(log.exercise) || (set.holdTotal == 0 && set.kg != nil && set.reps != nil)) }) else { throw TrainingError.invalidPlan }
+                          && (!set.done || set.canComplete(log.exercise) || (set.prescription == nil && log.exercise.prescribedSets == nil && set.holdTotal == 0 && set.kg != nil && set.reps != nil)) }) else { throw TrainingError.invalidPlan }
             }
         }
     }
@@ -336,7 +408,7 @@ enum TrainingPDFFormat {
         let base64 = text[from.upperBound..<to.lowerBound].filter { !$0.isWhitespace }
         guard base64.count <= 1_000_000, let bytes = Data(base64Encoded: String(base64)) else { throw TrainingError.invalidPlan }
         do {
-            let payload = try JSONDecoder().decode(TrainingPlanPayload.self, from: bytes)
+            let payload = try JSONDecoder().decode(TrainingLegacyPayload.self, from: bytes).payload
             try payload.validate()
             return payload
         } catch { throw TrainingError.invalidPlan }
@@ -352,11 +424,16 @@ enum TrainingExport {
         var rows = ["PIVOT — \(session.dayName)", "Data: \(PivotDate.key(session.start))", "Inizio: \(PivotDate.time(session.start))", "Fine: \(session.end.map(PivotDate.time) ?? "in corso")"]
         rows.append("Fase dichiarata: \(session.phase?.label ?? "non dichiarata")")
         for log in session.exercises {
-            rows.append("\n\(log.exercise.name) · programma \(log.exercise.sets) × \(log.exercise.reps)")
+            rows.append(log.exercise.prescribedSets == nil ? "\n\(log.exercise.name) · programma \(log.exercise.sets) × \(log.exercise.reps)" : "\n\(log.exercise.name) · \(log.exercise.prescriptionSummary)")
             if let last = library.previous(exerciseID: log.id, before: session.start, excluding: session.id) {
-                rows.append("Precedente: " + last.sets.filter(\.done).map { last.exercise.usesDuration ? TrainingReports.performance($0, exercise: last.exercise) : "\($0.kg ?? 0) kg × \($0.reps ?? 0)" }.joined(separator: "; "))
+                rows.append("Precedente: " + last.sets.filter(\.done).map { (last.exercise.usesDuration || last.exercise.separateSides == true) ? TrainingReports.performance($0, exercise: last.exercise) : "\($0.kg ?? 0) kg × \($0.reps ?? 0)" }.joined(separator: "; "))
             }
             for set in log.sets {
+                if let p = set.prescription { rows.append("Prescritto: " + TrainingPrescriptionText.label(p, exercise: log.exercise, loadKg: set.prescribedLoadKg)) }
+                if set.actualRPE != nil || set.actualRIR != nil {
+                    rows.append("RPE effettivo: \(set.actualRPE?.formatted() ?? "—") · RIR: \(set.actualRIR?.formatted() ?? "—")")
+                }
+                if let outcome = set.attemptOutcome { rows.append("Esito tentativo: " + outcome.rawValue) }
                 let group = set.resolvedKind == .superset && !(set.supersetGroup ?? "").isEmpty ? " \(set.supersetGroup!)" : ""
                 let failure = set.reachesFailure ? " · cedimento" : ""
                 rows.append("Serie \(set.number) · \(set.resolvedKind.label)\(group): \(TrainingReports.performance(set, exercise: log.exercise)) · \(set.done ? "fatta" : "non fatta")\(failure) · recupero \(set.restSeconds ?? log.exercise.restSeconds) s")

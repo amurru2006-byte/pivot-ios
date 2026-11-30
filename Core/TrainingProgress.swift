@@ -20,7 +20,7 @@ struct ExerciseProgress {
     var estimatedMax: Double? { performances.compactMap(\.estimatedMax).max() }
     var bestHold: Int? { performances.map(\.bestHold).filter { $0 > 0 }.max() }
     static func estimatedMax(_ set: TrainingSet) -> Double? {
-        guard set.holdTotal == 0, set.done, let kg = set.kg, kg.isFinite, kg > 0, let reps = set.reps, (1...10).contains(reps) else { return nil }
+        guard set.holdTotal == 0, set.done, set.attemptOutcome != .failed, set.attemptOutcome != .notAttempted, let kg = set.kg, kg.isFinite, kg > 0, let reps = set.reps, (1...10).contains(reps) else { return nil }
         return reps == 1 ? kg : kg * (1 + Double(reps) / 30)
     }
     static func calculate(exerciseID: String, library: TrainingLibrary, current: TrainingSession? = nil, exercise: TrainingExercise? = nil) -> ExerciseProgress {
@@ -31,11 +31,18 @@ struct ExerciseProgress {
             guard let log = session.exercises.first(where: { log in
                 log.id == exerciseID && (exercise.map { TrainingRepProgression.sameIdentity(log.exercise, $0) } ?? true)
             }) else { continue }
-            let sets = log.sets.filter { $0.done && $0.canComplete(log.exercise) }
+            let sets = log.sets.filter { $0.done && $0.canComplete(log.exercise) && $0.attemptOutcome != .failed && $0.attemptOutcome != .notAttempted }
             guard !sets.isEmpty else { continue }
             let usesDuration = log.exercise.usesDuration
-            let volume: Double = usesDuration ? 0 : sets.reduce(0.0) { $0 + ($1.kg ?? 0) * Double($1.reps ?? 0) }
-            let load: Double = sets.compactMap(\.kg).max() ?? 0
+            let volume: Double = usesDuration ? 0 : sets.reduce(0.0) { total, set in
+                if log.exercise.separateSides == true && set.prescription != nil {
+                    // Work volume adds kg·reps, never turns left+right loads into a combined working weight.
+                    return total + (set.leftLoadKg ?? 0) * Double(set.leftReps ?? 0)
+                        + (set.rightLoadKg ?? 0) * Double(set.rightReps ?? 0)
+                }
+                return total + (set.kg ?? 0) * Double(set.reps ?? 0)
+            }
+            let load: Double = sets.flatMap { [$0.kg, $0.leftLoadKg, $0.rightLoadKg].compactMap { $0 } }.max() ?? 0
             let maximum: Double? = usesDuration ? nil : sets.compactMap { TrainingRecords.maximum($0, exercise: log.exercise) }.max()
             let bestHold: Int = sets.map { max($0.durationSeconds ?? 0, max($0.leftSeconds ?? 0, $0.rightSeconds ?? 0)) }.max() ?? 0
             let totalHold: Int = sets.reduce(0) { $0 + $1.holdTotal }
@@ -50,7 +57,7 @@ struct ExerciseProgress {
 enum TrainingEdits {
     static func withSavedCatalog(_ exercise: TrainingExercise, library: TrainingLibrary) -> TrainingExercise {
         var resolved = exercise
-        let planCatalog = library.plans.lazy.flatMap { $0.payload.days }.flatMap { $0.exercises }
+        let planCatalog = library.plans.lazy.flatMap { $0.program?.weeks.flatMap(\.days) ?? $0.payload.days }.flatMap { $0.exercises }
             .first { $0.id == exercise.id && $0.catalogID != nil }?.catalogID
         let sessionCatalog = library.sessions.lazy.flatMap { $0.exercises }
             .first { $0.id == exercise.id && $0.exercise.catalogID != nil }?.exercise.catalogID
@@ -75,6 +82,17 @@ enum TrainingEdits {
                 }
             }
         }
+        for planIndex in updated.plans.indices {
+            guard var program = updated.plans[planIndex].program else { continue }
+            for wi in program.weeks.indices {
+                for di in program.weeks[wi].days.indices {
+                    for ei in program.weeks[wi].days[di].exercises.indices where program.weeks[wi].days[di].exercises[ei].id == exerciseID {
+                        program.weeks[wi].days[di].exercises[ei].catalogID = catalogID; found = true
+                    }
+                }
+            }
+            updated.plans[planIndex].program = program
+        }
         for sessionIndex in updated.sessions.indices {
             for exerciseIndex in updated.sessions[sessionIndex].exercises.indices where updated.sessions[sessionIndex].exercises[exerciseIndex].id == exerciseID {
                 updated.sessions[sessionIndex].exercises[exerciseIndex].exercise.catalogID = catalogID; found = true
@@ -85,7 +103,8 @@ enum TrainingEdits {
     }
     static func revise(planID: UUID, payload: TrainingPlanPayload, note: String, library: inout TrainingLibrary, now: Date = Date()) throws {
         try payload.validate()
-        guard let index = library.plans.firstIndex(where: { $0.id == planID }) else { throw TrainingError.invalidPlan }
+        guard let index = library.plans.firstIndex(where: { $0.id == planID }),
+              library.plans[index].program == nil else { throw TrainingError.invalidPlan }
         guard library.plans[index].payload != payload else { return }
         var updated = library
         var revisions = updated.plans[index].revisions ?? []

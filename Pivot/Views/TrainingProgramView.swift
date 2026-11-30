@@ -1,0 +1,379 @@
+import SwiftUI
+
+struct TrainingProgramPanel: View {
+    @EnvironmentObject private var store: PivotStore
+    let plan: TrainingPlan
+    @State private var editing = false
+    @State private var message: String?
+    @State private var exportURL: URL?
+    @State private var showingExport = false
+    var body: some View {
+        if let program = plan.program {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Programma · \(program.weeks.count) settimane").font(.headline)
+                DecimalField(title: "Passo di carico percentuali", unit: "kg", value: Binding(get: { store.data.training?.loadIncrementKg ?? 2.5 }, set: { value in
+                    guard let value, TrainingLoad.rounded(0, increment: value) != nil else { return }
+                    _ = store.change { data in
+                        var library = data.training ?? .init(); library.loadIncrementKg = value; data.training = library
+                    }
+                }), identifier: "program-load-increment")
+                ForEach(program.blocks ?? []) { block in Text("\(block.name) · \(block.weekIDs.count) settimane").font(.caption) }
+                Picker("Settimana", selection: Binding(get: { plan.selectedWeekID ?? program.weeks[0].id }, set: { id in
+                    do {
+                        var library = store.data.training ?? .init()
+                        try TrainingProgramEdits.selectWeek(planID: plan.id, weekID: id, library: &library)
+                        _ = store.change { $0.training = library }
+                    } catch { message = error.localizedDescription }
+                })) {
+                    ForEach(program.weeks) { week in Text("W\(week.weekNumber) · \(week.name) · \(week.phase.label)").tag(week.id) }
+                }.accessibilityIdentifier("training-program-week")
+                Button("Modifica settimane e prescrizioni") { editing = true }.disabled(store.locked)
+                NavigationLink("Riepilogo completo del programma") { TrainingProgramReview(program: program) }
+                Button("Esporta PDF programma V2") {
+                    do {
+                        exportURL = try TrainingReportPDF.write(program: program, increment: store.data.training?.loadIncrementKg ?? 2.5)
+                        showingExport = true
+                    } catch { message = error.localizedDescription }
+                }
+                ForEach(program.checkpointAfterWeeks ?? [], id: \.self) { week in
+                    NavigationLink("Checkpoint TM dopo W\(week)") { TrainingCheckpointView(planID: plan.id, program: program, afterWeek: week) }
+                }
+                if let message { Text(message).foregroundStyle(PivotTheme.amber) }
+            }.sheet(isPresented: $editing) { TrainingProgramEditor(plan: plan, original: program) }
+                .sheet(isPresented: $showingExport) { if let exportURL { TrainingReportPreview(url: exportURL) } }
+        }
+    }
+}
+
+struct TrainingProgramReview: View {
+    @EnvironmentObject private var store: PivotStore
+    let program: TrainingProgram
+    var body: some View {
+        let lines = TrainingPrescriptionText.review(program, increment: store.data.training?.loadIncrementKg ?? 2.5)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { line in Text(line.element).font(.subheadline).textSelection(.enabled) }
+            }.padding()
+        }.navigationTitle(program.name)
+    }
+}
+
+struct TrainingCheckpointView: View {
+    @EnvironmentObject private var store: PivotStore
+    let planID: UUID
+    let program: TrainingProgram
+    let afterWeek: Int
+    @State private var values: [String: Double] = [:]
+    @State private var confirm = false
+    @State private var message: String?
+    private var library: TrainingLibrary { store.data.training ?? .init() }
+    var body: some View {
+        Form {
+            Section("Checkpoint dopo W\(afterWeek)") {
+                Text("I Training Max cambiano soltanto con la tua conferma. Le settimane già iniziate e le sessioni concluse restano invariate.")
+                DecimalField(title: "Passo di carico", unit: "kg", value: Binding(get: { library.loadIncrementKg ?? 2.5 }, set: { value in
+                    guard let value, TrainingLoad.rounded(0, increment: value) != nil else { return }
+                    _ = store.change { data in
+                        var training = data.training ?? .init(); training.loadIncrementKg = value; data.training = training
+                    }
+                }), identifier: "training-load-increment")
+            }
+            ForEach(program.currentTrainingMaxes.keys.sorted(), id: \.self) { key in
+                checkpointSection(key)
+            }
+            if let message { Text(message).foregroundStyle(PivotTheme.amber) }
+            Button("Rivedi e conferma i nuovi TM") { confirm = true }
+                .disabled(store.locked || values.isEmpty || values == program.currentTrainingMaxes)
+        }.navigationTitle("Training Max")
+            .onAppear { values = program.currentTrainingMaxes }
+            .confirmationDialog("Applicare questi TM soltanto alle settimane future non iniziate?", isPresented: $confirm, titleVisibility: .visible) {
+                Button("Confermo i Training Max mostrati") {
+                    do {
+                        var copy = library
+                        try TrainingProgramEdits.updateTrainingMaxes(planID: planID, expected: program, afterWeek: afterWeek,
+                                                                   values: values, confirmed: true, library: &copy)
+                        if store.change({ $0.training = copy }) { message = "TM aggiornati; storico e settimane iniziate conservati." }
+                    } catch { message = "Nessuna modifica: controlla i valori o riapri il checkpoint perché il programma potrebbe essere cambiato." }
+                }
+                Button("Annulla", role: .cancel) { }
+            }
+    }
+    private func checkpointSection(_ key: String) -> some View {
+        let observations = TrainingCheckpoint.observations(key: key, planID: planID, afterWeek: afterWeek, library: library)
+        let current = program.currentTrainingMaxes[key] ?? 0
+        let recent = observations.prefix(12).compactMap(\.estimatedMax).max()
+        let proposed = TrainingCheckpoint.proposal(observations: observations, current: current, increment: library.loadIncrementKg ?? 2.5)
+        return Section(key) {
+            Text("TM attuale: \(current.formatted()) kg")
+            Text(recent.map { "e1RM recente: \($0.formatted()) kg · stima da serie registrate" } ?? "e1RM recente non disponibile")
+            if let proposed { Text("Proposta prudente da valutare: \(proposed.formatted()) kg. Non applicata.") }
+            DecimalField(title: "Nuovo TM da confermare", unit: "kg", value: Binding(get: { values[key] }, set: { if let value = $0 { values[key] = value } }), identifier: "tm-\(key)")
+            ForEach(Array(observations.prefix(12))) { observation in
+                Text("\(PivotDate.shortDate(observation.date)) · W\(observation.weekNumber ?? 0) · \(observation.set.kg?.formatted() ?? "—") kg × \(observation.set.reps ?? 0) · RPE \(observation.set.actualRPE?.formatted() ?? "—") / RIR \(observation.set.actualRIR?.formatted() ?? "—")")
+                    .font(.caption)
+            }
+        }
+    }
+}
+
+struct TrainingProgramEditor: View {
+    @EnvironmentObject private var store: PivotStore
+    @Environment(\.dismiss) private var dismiss
+    let plan: TrainingPlan
+    let original: TrainingProgram
+    @State private var program: TrainingProgram
+    @State private var weekIndex = 0
+    @State private var message: String?
+    init(plan: TrainingPlan, original: TrainingProgram) {
+        self.plan = plan; self.original = original; _program = State(initialValue: original)
+    }
+    private var started: Set<String> { Set((store.data.training?.sessions ?? []).filter { $0.planID == plan.id }.compactMap(\.programWeekID)) }
+    private var knownExercises: [TrainingExercise] {
+        var seen = Set<String>()
+        return (program.weeks + original.weeks).flatMap(\.days).flatMap(\.exercises).filter { seen.insert($0.id).inserted }
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Nome programma", text: $program.name)
+                Text("Identità dei movimenti e versioni restano stabili. I Training Max si modificano nei checkpoint, con conferma.").font(.caption)
+                Picker("Settimana da modificare", selection: $weekIndex) {
+                    ForEach(program.weeks.indices, id: \.self) { index in Text("W\(program.weeks[index].weekNumber)").tag(index) }
+                }
+                if started.contains(program.weeks[weekIndex].id) { Text("Settimana già iniziata: prescrizione protetta.").foregroundStyle(PivotTheme.amber) }
+                TrainingWeekEditor(week: $program.weeks[weekIndex], knownExercises: knownExercises)
+                    .disabled(started.contains(program.weeks[weekIndex].id))
+                if let message { Text(message).foregroundStyle(PivotTheme.amber) }
+            }.navigationTitle("Programma multi-settimana")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Annulla") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) { Button("Salva") {
+                        do {
+                            var library = store.data.training ?? .init()
+                            try TrainingProgramEdits.revise(planID: plan.id, expected: original, program: program, library: &library)
+                            if store.change({ $0.training = library }) { dismiss() }
+                        } catch { message = "Controlla prescrizioni e collegamenti. Le settimane iniziate e i TM non possono essere riscritti da questo editor." }
+                    }.disabled(store.locked) }
+                }
+        }
+    }
+}
+
+private struct TrainingWeekEditor: View {
+    @Binding var week: TrainingWeek
+    let knownExercises: [TrainingExercise]
+    @State private var addingToDay: Int?
+    @State private var message: String?
+    var body: some View {
+        Section("Settimana") {
+            TextField("Nome", text: $week.name)
+            Picker("Fase", selection: $week.phase) { ForEach(TrainingPhase.allCases) { Text($0.label).tag($0) } }
+            TextField("Note della settimana", text: Binding(get: { week.notes ?? "" }, set: { week.notes = $0.isEmpty ? nil : $0 }), axis: .vertical)
+        }
+        ForEach(week.days.indices, id: \.self) { day in
+            Section {
+                TextField("Giornata", text: $week.days[day].name)
+                IntegerField(title: "Budget durata (min)", value: $week.days[day].targetDurationMinutes, identifier: "budget-\(day)")
+                Text((TrainingProgramBudget.minutes(week.days[day]).map { "Stima prudente: \($0) min" } ?? "Durata non stimabile: completa reps o durata") + "; nessun esercizio viene eliminato.").font(.caption)
+                ForEach(week.days[day].exercises.indices, id: \.self) { exercise in
+                    TrainingProgramExerciseEditor(exercise: $week.days[day].exercises[exercise])
+                    Button("Rimuovi \(week.days[day].exercises[exercise].name) da questa giornata", role: .destructive) {
+                        week.days[day].exercises.remove(at: exercise)
+                    }
+                }
+                Button("Aggiungi esercizio") { addingToDay = day }
+                if week.days.count > 1 { Button("Rimuovi giornata", role: .destructive) { week.days.remove(at: day) } }
+            } header: { Text(week.days[day].name) }
+        }
+        Button("Aggiungi giornata") { week.days.append(.init(id: UUID().uuidString, name: "Nuova giornata", exercises: [])) }
+            .disabled(week.days.count >= 14)
+            .sheet(isPresented: Binding(get: { addingToDay != nil }, set: { if !$0 { addingToDay = nil } })) {
+                NavigationStack {
+                    List {
+                        Section("Stesso movimento, stesso storico") {
+                            ForEach(knownExercises) { exercise in
+                                Button(exercise.name + " · " + exercise.id) { add(exercise) }
+                            }
+                        }
+                        NavigationLink("Cerca un altro esercizio nel catalogo") {
+                            ExercisePickerView { selected in
+                                let existing = knownExercises.filter { $0.catalogID != nil && $0.catalogID == selected.catalogID }
+                                if existing.count > 1 {
+                                    message = "Più varianti già presenti: scegli il movimento dal programma per mantenere l'identità corretta."
+                                    addingToDay = nil
+                                } else { add(existing.first ?? selected) }
+                            }
+                        }
+                    }.navigationTitle("Identità del movimento")
+                }
+            }
+        if let message { Text(message).foregroundStyle(PivotTheme.amber) }
+    }
+    private func add(_ selected: TrainingExercise) {
+        guard let day = addingToDay, week.days.indices.contains(day), !week.days[day].exercises.contains(where: { $0.id == selected.id }) else {
+            message = "Movimento già presente in questa giornata."; addingToDay = nil; return
+        }
+        week.days[day].exercises.append(TrainingProgramEdits.newOccurrence(of: selected)); addingToDay = nil
+    }
+}
+
+private struct TrainingProgramExerciseEditor: View {
+    @Binding var exercise: TrainingExercise
+    var body: some View {
+        DisclosureGroup(exercise.name) {
+            Text(exercise.name + " · ID " + exercise.id).font(.caption)
+            TextField("Chiave Training Max", text: Binding(get: { exercise.trainingMaxKey ?? "" }, set: { exercise.trainingMaxKey = $0.isEmpty ? nil : $0 }))
+            TextField("Indicazioni del coach", text: $exercise.coachNotes, axis: .vertical)
+            DecimalField(title: "Pausa del movimento", unit: "s", value: $exercise.movementPauseSeconds)
+            TextField("Posizione della pausa", text: Binding(get: { exercise.movementPausePosition ?? "" }, set: { exercise.movementPausePosition = $0.isEmpty ? nil : $0 }))
+            TrainingTempoEditor(tempo: $exercise.tempo)
+            Toggle("Isometria", isOn: Binding(get: { exercise.usesDuration }, set: { exercise.isometric = $0 }))
+            Toggle("Lati separati", isOn: Binding(get: { exercise.separateSides == true }, set: { exercise.separateSides = $0 }))
+            ForEach(Array((exercise.prescribedSets ?? []).enumerated()), id: \.element.id) { row in
+                NavigationLink("S\(row.offset + 1) · \(row.element.kind.label)") {
+                    TrainingPrescriptionEditor(value: Binding(get: { exercise.prescribedSets![row.offset] }, set: { exercise.prescribedSets![row.offset] = $0 }),
+                                               allSets: exercise.prescribedSets ?? [])
+                }
+            }
+            Button("Aggiungi serie") {
+                exercise.prescribedSets = (exercise.prescribedSets ?? []) + [.init()]
+                exercise.sets = exercise.prescribedSets!.count
+            }.disabled(exercise.sets >= 30)
+            if exercise.sets > 1 {
+                Button("Rimuovi ultima serie", role: .destructive) { exercise.prescribedSets?.removeLast(); exercise.sets = exercise.prescribedSets!.count }
+            }
+            TrainingProgressionRuleEditor(rule: $exercise.progressionRule)
+        }
+    }
+}
+
+private struct TrainingProgressionRuleEditor: View {
+    @Binding var rule: TrainingProgressionRule?
+    var body: some View {
+        Toggle("Double progression", isOn: Binding(get: { rule != nil }, set: { rule = $0 ? .init(repMin: 6, repMax: 8, targetRIR: 1, targetRIRMax: 2, loadIncrement: 2.5) : nil }))
+        if rule != nil {
+            Stepper("Reps min: \(rule!.repMin)", value: Binding(get: { rule!.repMin }, set: { rule!.repMin = $0 }), in: 1...100)
+            Stepper("Reps max: \(rule!.repMax)", value: Binding(get: { rule!.repMax }, set: { rule!.repMax = $0 }), in: 1...100)
+            DecimalField(title: "RIR min", unit: "", value: Binding(get: { rule?.targetRIR }, set: { if let v = $0 { rule?.targetRIR = v } }))
+            DecimalField(title: "RIR max", unit: "", value: Binding(get: { rule?.targetRIRMax }, set: { rule?.targetRIRMax = $0 }))
+            DecimalField(title: "Incremento da valutare", unit: "kg", value: Binding(get: { rule?.loadIncrement }, set: { if let v = $0 { rule?.loadIncrement = v } }))
+        }
+    }
+}
+
+private struct TrainingPrescriptionEditor: View {
+    @Binding var value: TrainingSetPrescription
+    let allSets: [TrainingSetPrescription]
+    var body: some View {
+        Form {
+            Picker("Tipo", selection: $value.kind) { ForEach(TrainingSetKind.allCases) { Text($0.label).tag($0) } }
+                .onChange(of: value.kind) { _, kind in
+                    if kind != .dropSet { value.dropSetParentSetID = nil }
+                    if kind != .testAttempt { value.attemptRole = nil }
+                }
+            IntegerField(title: "Reps min / esatte", value: $value.targetReps)
+            IntegerField(title: "Reps max (opzionale)", value: $value.targetRepMax)
+            IntegerField(title: "Secondi isometria", value: $value.targetDurationSeconds)
+            DecimalField(title: "Carico fisso", unit: "kg", value: $value.targetLoadKg)
+            DecimalField(title: "Percentuale TM (75 = 75%)", unit: "%", value: $value.targetPercentOfTrainingMax)
+            Text("Carico fisso e percentuale sono alternativi; lascia vuoti entrambi per un carico non prescritto.").font(.caption)
+            DecimalField(title: "RPE target", unit: "", value: $value.targetRPE)
+            DecimalField(title: "RIR target (alternativo a RPE)", unit: "", value: $value.targetRIR)
+            IntegerField(title: "Recupero dopo serie / round", value: $value.restSeconds)
+            DecimalField(title: "Pausa nel movimento", unit: "s", value: $value.movementPauseSeconds)
+            TextField("Posizione della pausa", text: Binding(get: { value.movementPausePosition ?? "" }, set: { value.movementPausePosition = $0.isEmpty ? nil : $0 }))
+            TrainingTempoEditor(tempo: $value.tempo)
+            Picker("Lato", selection: $value.side) {
+                Text("Entrambi / bilaterale").tag(TrainingSide?.none)
+                Text("Sinistra").tag(TrainingSide?.some(.left)); Text("Destra").tag(TrainingSide?.some(.right))
+            }
+            Picker("Tentativo test", selection: $value.attemptRole) {
+                Text("Non è un tentativo").tag(TrainingAttemptRole?.none)
+                ForEach(TrainingAttemptRole.allCases, id: \.self) { Text($0.rawValue).tag(TrainingAttemptRole?.some($0)) }
+            }
+            Section("Sequenza heavy / drop") {
+                Toggle("Cambio carico prima di questa serie", isOn: Binding(get: { value.loadChangeBefore == true }, set: { value.loadChangeBefore = $0 }))
+                Picker("Serie principale", selection: $value.dropSetParentSetID) {
+                    Text("Nessuna").tag(UUID?.none)
+                    ForEach(allSets.filter { $0.id != value.id && $0.kind != .dropSet }) { row in
+                        Text("S\((allSets.firstIndex(where: { $0.id == row.id }) ?? 0) + 1)").tag(UUID?.some(row.id))
+                    }
+                }
+                Picker("Gruppo round", selection: $value.sequenceGroupID) {
+                    Text("Nessuno").tag(UUID?.none)
+                    ForEach(Array(Set(allSets.compactMap(\.sequenceGroupID))).sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { Text($0.uuidString).tag(UUID?.some($0)) }
+                }
+                Button("Crea nuovo gruppo round") { value.sequenceGroupID = UUID(); value.roundNumber = 1; value.sequenceOrder = 1 }
+                IntegerField(title: "Round", value: $value.roundNumber)
+                IntegerField(title: "Ordine nel round", value: $value.sequenceOrder)
+                Text("Assegna lo stesso gruppo e round alle serie collegate, con ordini consecutivi. Il salvataggio controlla parent e ordine.").font(.caption)
+            }
+        }.navigationTitle("Prescrizione della serie")
+    }
+}
+
+private struct TrainingTempoEditor: View {
+    @Binding var tempo: TrainingTempo?
+    var body: some View {
+        Toggle("Tempo strutturato", isOn: Binding(get: { tempo != nil }, set: { tempo = $0 ? .init(eccentricSeconds: nil, pauseBottomSeconds: nil, concentricSeconds: nil, pauseTopSeconds: nil) : nil }))
+        if tempo != nil {
+            DecimalField(title: "Eccentrica", unit: "s", value: Binding(get: { tempo?.eccentricSeconds }, set: { tempo?.eccentricSeconds = $0 }))
+            DecimalField(title: "Pausa in basso", unit: "s", value: Binding(get: { tempo?.pauseBottomSeconds }, set: { tempo?.pauseBottomSeconds = $0 }))
+            Toggle("Concentrica esplosiva · X", isOn: Binding(get: { tempo?.concentricExplosive == true }, set: {
+                tempo?.concentricExplosive = $0; if $0 { tempo?.concentricSeconds = nil }
+            }))
+            DecimalField(title: "Concentrica (vuoto = non indicata)", unit: "s", value: Binding(get: { tempo?.concentricSeconds }, set: { tempo?.concentricSeconds = $0 }))
+                .disabled(tempo?.concentricExplosive == true)
+            DecimalField(title: "Pausa in alto", unit: "s", value: Binding(get: { tempo?.pauseTopSeconds }, set: { tempo?.pauseTopSeconds = $0 }))
+            Text(tempo!.label)
+        }
+    }
+}
+
+struct TrainingProgramSetEntry: View {
+    @Binding var set: TrainingSet
+    let exercise: TrainingExercise
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if exercise.separateSides == true && !exercise.usesDuration && set.prescription != nil {
+                if set.prescription?.side != .right { side(.left) }
+                if set.prescription?.side != .left { side(.right) }
+                if set.prescription?.side == nil {
+                    HStack {
+                        Button("Copia SX → DX") { set.rightLoadKg = set.leftLoadKg; set.rightReps = set.leftReps }
+                        Button("Copia DX → SX") { set.leftLoadKg = set.rightLoadKg; set.leftReps = set.rightReps }
+                    }.buttonStyle(.borderless)
+                }
+                Text("Carichi per lato, mai sommati.").font(.caption)
+            }
+            HStack {
+                DecimalField(title: "RPE effettivo", unit: "", value: Binding(get: { set.actualRPE }, set: { set.actualRPE = $0; if $0 != nil { set.actualRIR = nil } }))
+                DecimalField(title: "oppure RIR", unit: "", value: Binding(get: { set.actualRIR }, set: { set.actualRIR = $0; if $0 != nil { set.actualRPE = nil } }))
+            }
+            if let role = set.prescription?.attemptRole {
+                Picker("\(role.rawValue) · esito", selection: $set.attemptOutcome) {
+                    Text("Da confermare").tag(TrainingAttemptOutcome?.none)
+                    Text("Riuscito").tag(TrainingAttemptOutcome?.some(.success))
+                    Text("Fallito").tag(TrainingAttemptOutcome?.some(.failed))
+                    if role == .thirdAttempt { Text("Non effettuato").tag(TrainingAttemptOutcome?.some(.notAttempted)) }
+                }.onChange(of: set.attemptOutcome) { _, result in
+                    if result == .success { set.reps = 1 }
+                    else if result == .failed { set.reps = 0 }
+                    else { set.reps = nil }
+                }
+                Text("Conferma manualmente il carico del tentativo. Nessun PR viene prescritto.").font(.caption)
+            }
+        }
+    }
+    private func side(_ side: TrainingSide) -> some View {
+        HStack {
+            Text(side == .left ? "SX" : "DX")
+            DecimalField(title: "Carico", unit: "kg", value: Binding(get: { side == .left ? set.leftLoadKg : set.rightLoadKg }, set: {
+                if side == .left { set.leftLoadKg = $0 } else { set.rightLoadKg = $0 }
+            }))
+            IntegerField(title: "Reps", value: Binding(get: { side == .left ? set.leftReps : set.rightReps }, set: {
+                if side == .left { set.leftReps = $0 } else { set.rightReps = $0 }
+            }))
+        }
+    }
+}

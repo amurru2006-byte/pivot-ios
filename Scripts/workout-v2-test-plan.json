@@ -1,0 +1,137 @@
+{
+  "core": [
+    [
+      "TrainingProgramTests",
+      "testV1ImportAndEncodedBlockAreUnchanged"
+    ],
+    [
+      "TrainingProgramTests",
+      "testCompleteV2ImportContainsTwelveWeeksAndVariableDays"
+    ],
+    [
+      "TrainingProgramTests",
+      "testRoundTripProgramAndLibraryEncodeDecode"
+    ],
+    [
+      "TrainingProgramTests",
+      "testTrainingMaxRoundingAndNoPrescribedLoad"
+    ],
+    [
+      "TrainingProgramTests",
+      "testPrescribedSetSnapshotsDoNotReuseLastWeekActualWeight"
+    ],
+    [
+      "TrainingProgramTests",
+      "testCheckpointOnlyRecalculatesUnstartedFutureWeeksAndPreservesHistoryBytes"
+    ],
+    [
+      "TrainingProgramTests",
+      "testCheckpointRejectsNoConfirmationAndStaleProgramAtomically"
+    ],
+    [
+      "TrainingProgramTests",
+      "testInvalidCheckpointAndTrainingMaxAreRejectedAtomically"
+    ],
+    [
+      "TrainingProgramTests",
+      "testDropRoundRequiresOrderAndStartsRestOnlyAfterBothHeavyAndBothDrops"
+    ],
+    [
+      "TrainingProgramTests",
+      "testInvalidDropParentsAndDuplicateOrdersAreRejected"
+    ],
+    [
+      "TrainingProgramTests",
+      "testDynamicUnilateralRequiresBothSidesAndNeverAddsTheirLoads"
+    ],
+    [
+      "TrainingProgramTests",
+      "testLegacyIsometriesAndLegacyDynamicEntryRemainSupported"
+    ],
+    [
+      "TrainingProgramTests",
+      "testDeloadTaperTestAndContextDoNotInventLoads"
+    ],
+    [
+      "TrainingProgramTests",
+      "testAttemptLoadsNeedManualConfirmationAndFailedAttemptsAreNotRecords"
+    ],
+    [
+      "TrainingProgramTests",
+      "testRPEAndRIRAreOptionalMutuallyExclusiveAndBounded"
+    ],
+    [
+      "TrainingProgramTests",
+      "testPausedMovementAndTempoAreDistinctFromRest"
+    ],
+    [
+      "TrainingProgramTests",
+      "testDoubleProgressionRequiresAllSetsAndEffortAndDoesNotMutateWeights"
+    ],
+    [
+      "TrainingProgramTests",
+      "testEditorProtectsStartedWeeksAndSessionSnapshots"
+    ],
+    [
+      "TrainingProgramTests",
+      "testImportDoesNotMutateExistingLibraryOrHistory"
+    ],
+    [
+      "TrainingProgramTests",
+      "testWholeAppBackupKeepsFinancialDataAndSessionHistoryAfterCheckpoint"
+    ],
+    [
+      "TrainingProgramTests",
+      "testValidationRejectsDuplicateIDsUnorderedWeeksAndInvalidValues"
+    ],
+    [
+      "TrainingProgramTests",
+      "testV2RejectsUnsupportedVersionMixedAndDuplicateMarkers"
+    ],
+    [
+      "TrainingProgramTests",
+      "testBudgetWarnsWithoutRemovingExercisesAndIncludesWarmups"
+    ],
+    [
+      "TrainingProgramTests",
+      "testBlocksValidateAndRoundTripWithoutDuplicatingExerciseIdentity"
+    ],
+    [
+      "TrainingProgramTests",
+      "testReviewIncludesEveryWeekPhasesTargetsAndCalculatedLoads"
+    ]
+  ],
+  "native": [
+    [
+      "TrainingProgramPDFTests",
+      "testGeneratedMultiPagePDFRoundTripsEveryV2Property"
+    ],
+    [
+      "TrainingProgramPDFTests",
+      "testLegacyReportRemainsReadableAndDoesNotAcquireV2Markers"
+    ],
+    [
+      "TrainingProgramPDFTests",
+      "testSessionPDFContainsPrescriptionEffortPauseAndWeekSnapshot"
+    ]
+  ],
+  "ui": [
+    [
+      "TrainingProgramInteractionTests",
+      "testV2ReviewConfirmationPersistsWithoutStartingASession"
+    ],
+    [
+      "TrainingProgramInteractionTests",
+      "testOpeningCheckpointDoesNotChangeTMOrCreateSession"
+    ]
+  ],
+  "core_total": 1114,
+  "native_total": 31,
+  "ui_total": 111,
+  "ui_shards": {
+    "finance": 24,
+    "workout": 37,
+    "profile": 23,
+    "pairing": 27
+  }
+}

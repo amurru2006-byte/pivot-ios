@@ -1,8 +1,35 @@
 import Foundation
 import UIKit
 import CoreText
+import PDFKit
 
 enum TrainingReportPDF {
+    static func write(program: TrainingProgram, increment: Double) throws -> URL {
+        try program.validate()
+        let block = try TrainingPDFFormatV2.encodedBlock(program)
+        let data = render(program: program, increment: increment, block: block)
+        guard let pdf = PDFDocument(data: data), pdf.pageCount <= 500,
+              let text = pdf.string, try TrainingPDFFormatV2.parse(text) == program else { throw TrainingError.invalidPlan }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Pivot-programma-V2-\(UUID().uuidString).pdf")
+        try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        return url
+    }
+    static func render(program: TrainingProgram, increment: Double, block: String) -> Data {
+        UIGraphicsPDFRenderer(bounds: ReportCanvas.bounds).pdfData { context in
+            let page = ReportCanvas(context); page.begin(); page.hero(program.name)
+            for line in TrainingPrescriptionText.review(program, increment: increment) { page.text(line, size: 9) }
+            page.begin(raw: true); page.text("Dati strutturati Pivot V2 · non modificare il blocco", size: 12)
+            // Explicit short lines survive PDF text extraction without losing Base64 characters.
+            for row in block.components(separatedBy: "\n") {
+                if row == TrainingPDFFormatV2.begin || row == TrainingPDFFormatV2.end { page.text(row, size: 8); continue }
+                var cursor = row.startIndex
+                while cursor < row.endIndex {
+                    let end = row.index(cursor, offsetBy: 96, limitedBy: row.endIndex) ?? row.endIndex
+                    page.text(String(row[cursor..<end]), size: 7, gap: 1); cursor = end
+                }
+            }
+        }
+    }
     enum ExportError: LocalizedError {
         case empty, unfinished
         var errorDescription: String? {
@@ -33,7 +60,7 @@ enum TrainingReportPDF {
             }
             for (si, session) in sessions.enumerated() {
                 if si > 0 { page.begin() }
-                let plan = library.plans.first { $0.id == session.planID }?.payload.name ?? "Scheda registrata nel diario"
+                let plan = session.programName ?? library.plans.first { $0.id == session.planID }?.payload.name ?? "Scheda registrata nel diario"
                 let done = session.exercises.flatMap(\.sets).filter(\.done).count
                 let skipped = session.exercises.reduce(0) { $0 + ($1.skipped == true ? $1.sets.count : $1.sets.filter { $0.skipped == true }.count) }
                 let phase = "Fase dichiarata: \(session.phase?.label ?? "non dichiarata")"
@@ -45,6 +72,10 @@ enum TrainingReportPDF {
                 page.text(session.dayName, size: 23, weight: .bold, color: ReportCanvas.ink)
                 page.text(plan, size: 11, weight: .medium, color: ReportCanvas.accent)
                 page.text(phase, size: 9, color: ReportCanvas.muted)
+                if let week = session.programWeekNumber { page.text("Programma · W\(week)", size: 10) }
+                if let maxes = session.trainingMaxSnapshot {
+                    page.text("TM della sessione: " + maxes.keys.sorted().map { "\($0) \(maxes[$0]!.formatted()) kg" }.joined(separator: " · "), size: 9)
+                }
                 page.summary([
                     ("DATA", PivotDate.shortDate(session.start)),
                     ("INIZIO / FINE", "\(PivotDate.time(session.start)) / \(session.end.map(PivotDate.time) ?? "in corso")"),
@@ -55,7 +86,7 @@ enum TrainingReportPDF {
                     let heading = "\(ei + 1). \(log.exercise.name)"
                     page.ensure(100); page.y += 8
                     page.text(heading, size: 15, weight: .bold, color: ReportCanvas.accent, gap: 4)
-                    page.text("Programma: \(log.exercise.sets) serie × \(log.exercise.reps) · Recupero base: \(log.exercise.restSeconds) s", size: 10, color: ReportCanvas.muted, gap: 6)
+                    page.text("Programma: \(log.exercise.prescriptionSummary) · Recupero base: \(log.exercise.restSeconds) s", size: 10, color: ReportCanvas.muted, gap: 6)
                     if !log.exercise.coachNotes.isEmpty { page.note("INDICAZIONI PT", log.exercise.coachNotes) }
                     if let reason = log.skipReason { page.note(log.skipped == true ? "ESERCIZIO NON SVOLTO" : "SERIE NON SVOLTE", reason) }
                     if log.skipped == true && log.skipReason == nil { page.text("ESERCIZIO NON SVOLTO", size: 10, weight: .semibold, color: ReportCanvas.muted) }
@@ -75,6 +106,12 @@ enum TrainingReportPDF {
                         ]
                         if row == 0 { page.ensureTableSpace(heading, firstCells: cells); page.tableHeader() }
                         page.tableRow(cells, striped: row.isMultiple(of: 2), done: set.done, heading: heading)
+                        if let p = set.prescription {
+                            page.text("Prescritto: " + TrainingPrescriptionText.label(p, exercise: log.exercise, loadKg: set.prescribedLoadKg), size: 9, color: ReportCanvas.muted)
+                        }
+                        if set.prescription != nil || set.actualRPE != nil || set.actualRIR != nil {
+                            page.text("RPE effettivo: \(set.actualRPE?.formatted() ?? "—") · RIR: \(set.actualRIR?.formatted() ?? "—")" + (set.attemptOutcome.map { " · esito \($0.rawValue)" } ?? ""), size: 9)
+                        }
                         if let kg = set.legacyKG, let reps = set.legacyReps {
                             page.text("Conversione isometria: originale conservato \(kg.formatted()) kg × \(reps).", size: 9, color: ReportCanvas.muted)
                         }
@@ -104,11 +141,14 @@ private final class ReportCanvas {
     private let columns: [CGFloat] = [28, 104, 142, 104, 59, 86]
     private var number = 0
     private var tablePage: Int? = nil
+    private var raw = false
     var y: CGFloat = 70
     init(_ context: UIGraphicsPDFRendererContext) { self.context = context }
-    func begin() {
+    func begin(raw: Bool? = nil) {
+        if let raw { self.raw = raw }
         context.beginPage(); number += 1; tablePage = nil; y = 70
         UIColor.white.setFill(); context.cgContext.fill(Self.bounds)
+        if self.raw { return } // machine-readable pages contain no interleaved header/footer characters
         draw("PIVOT", x: 36, y: 24, size: 15, weight: .heavy, color: Self.accent)
         draw("DIARIO DI ALLENAMENTO", x: 110, y: 28, size: 9, weight: .semibold, color: Self.muted)
         line(at: 52)

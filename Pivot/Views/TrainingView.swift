@@ -4,7 +4,7 @@ import UIKit
 import UserNotifications
 
 private enum WorkoutSetAppearance: String, CaseIterable, Identifiable {
-    case warmup, working, backoff, superset, dropSet, failure
+    case warmup, working, backoff, superset, dropSet, failure, testAttempt
     var id: String { rawValue }
     init(_ set: TrainingSet) {
         if set.reachesFailure { self = .failure; return }
@@ -14,6 +14,7 @@ private enum WorkoutSetAppearance: String, CaseIterable, Identifiable {
         case .backoff: self = .backoff
         case .superset: self = .superset
         case .dropSet: self = .dropSet
+        case .testAttempt: self = .testAttempt
         }
     }
     var badge: String {
@@ -23,6 +24,7 @@ private enum WorkoutSetAppearance: String, CaseIterable, Identifiable {
         case .backoff: return "B"
         case .superset: return "S"
         case .dropSet: return "D"
+        case .testAttempt: return "T"
         case .failure: return "F"
         }
     }
@@ -33,6 +35,7 @@ private enum WorkoutSetAppearance: String, CaseIterable, Identifiable {
         case .backoff: return "Back-off"
         case .superset: return "Superset"
         case .dropSet: return "Drop set"
+        case .testAttempt: return "Tentativo 1RM"
         case .failure: return "Failure"
         }
     }
@@ -44,6 +47,7 @@ private enum WorkoutSetAppearance: String, CaseIterable, Identifiable {
         case .superset: return .teal
         case .dropSet: return Color(red: 0.15, green: 0.62, blue: 0.92)
         case .failure: return .red
+        case .testAttempt: return .orange
         }
     }
 }
@@ -81,6 +85,7 @@ struct TrainingView: View {
                 PivotCard(tint: PivotTheme.accent) {
                     Label("Scheda attiva", systemImage: "doc.richtext").font(.caption).foregroundStyle(PivotTheme.accent)
                     Text(plan.payload.name).font(.title2.bold())
+                    if plan.program != nil { TrainingProgramPanel(plan: plan) }
                     if let phase = plan.payload.phase { Text("Fase scheda: \(phase.label)").font(.subheadline).foregroundStyle(PivotTheme.muted) }
                     if plan.document != nil { Button("Apri PDF originale della scheda") { preview = plan.document }.buttonStyle(PivotSecondaryButton()) }
                     Button("Modifica scheda · indicazioni del coach") { editingPlan = plan }.buttonStyle(PivotSecondaryButton()).disabled(store.locked).accessibilityIdentifier("edit-training-plan")
@@ -89,12 +94,16 @@ struct TrainingView: View {
                         NavigationLink("Versioni e ripristino della scheda") { TrainingRevisionsView(planID: plan.id) }
                     }
                 }
-                ForEach(TrainingDayOrder.corrected(plan.payload.days)) { day in
+                ForEach(plan.orderedDays) { day in
                     NavigationLink(value: WorkoutRoute.day(planID: plan.id, dayID: day.id)) {
                         PivotCard {
                             ActionRow(title: day.name, subtitle: "\(day.exercises.count) esercizi · apri il diario", icon: "dumbbell.fill")
                             if let phase = TrainingPhase.resolved(plan: plan.payload, day: day) {
                                 Text("Fase: \(phase.label)").font(.caption).foregroundStyle(PivotTheme.muted)
+                            }
+                            if let budget = day.targetDurationMinutes, let minutes = TrainingProgramBudget.minutes(day) {
+                                Text("Stima prudente \(minutes) / target \(budget) min\(minutes > budget ? " · oltre il budget" : "")").font(.caption)
+                                    .foregroundStyle(minutes > budget ? PivotTheme.amber : PivotTheme.muted)
                             }
                             Text(day.exercises.map(\.name).joined(separator: " · ")).font(.caption).foregroundStyle(PivotTheme.muted).lineLimit(3)
                         }
@@ -108,6 +117,19 @@ struct TrainingView: View {
             Button { importing = true } label: { Label(busy ? "Leggo la scheda…" : "Importa nuova scheda PDF", systemImage: "square.and.arrow.down") }.buttonStyle(PivotPrimaryButton()).disabled(store.locked || busy || library.plans.count >= 6)
             Text("Solo PDF preparati per Pivot. L'importazione mostra un riepilogo da confermare e non cancella gli allenamenti precedenti.").font(.caption).foregroundStyle(PivotTheme.muted)
             #if DEBUG && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("--interaction-test"), ProcessInfo.processInfo.arguments.contains("--training-program-test") {
+                Button("Prepara programma V2 TEST") {
+                    Task {
+                        do {
+                            let url = try TrainingReportPDF.write(program: TrainingProgramFixture.make(), increment: 2.5)
+                            pendingPlan = try await store.importTrainingPDF(url)
+                        } catch { message = error.localizedDescription }
+                    }
+                }.accessibilityIdentifier("program-v2-fixture")
+                Button("Verifica programma V2 TEST") {
+                    Task { do { message = try await TrainingProgramFixture.verify(store) } catch { message = error.localizedDescription } }
+                }.accessibilityIdentifier("program-v2-verify")
+            }
             if ProcessInfo.processInfo.arguments.contains("--interaction-test"), ProcessInfo.processInfo.arguments.contains("--training-forecast-test") {
                 Button("Prepara previsioni TEST") {
                     Task { do { try await TrainingForecastFixture.install(); message = "Previsioni pronte" } catch { message = error.localizedDescription } }
@@ -262,7 +284,10 @@ struct TrainingView: View {
                 }
             }
             .sheet(isPresented: $showingReport) { if let reportURL { TrainingReportPreview(url: reportURL) } }
-            .sheet(item: $editingPlan) { TrainingPlanEditor(plan: $0) }
+            .sheet(item: $editingPlan) { plan in
+                if let program = plan.program { TrainingProgramEditor(plan: plan, original: program) }
+                else { TrainingPlanEditor(plan: plan) }
+            }
             .sheet(isPresented: $newPlan) { TrainingPlanEditor() }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf]) { result in
                 switch result {
@@ -281,11 +306,24 @@ struct TrainingView: View {
                 NavigationStack {
                     PivotScreen {
                         PivotHeader(title: "Conferma la scheda", subtitle: plan.payload.name)
-                        ForEach(TrainingDayOrder.corrected(plan.payload.days)) { day in
+                        if let program = plan.program {
+                            let lines = TrainingPrescriptionText.review(program, increment: library.loadIncrementKg ?? 2.5)
+                            Text("\(program.weeks.count) settimane · \(program.weeks.reduce(0) { $0 + $1.days.count }) sedute")
+                            ForEach(program.trainingMaxes.keys.sorted(), id: \.self) { key in
+                                Text("TM iniziale \(key): \(program.trainingMaxes[key]!.formatted()) kg")
+                            }
+                            ForEach(program.weeks) { week in Text("W\(week.weekNumber) · \(week.phase.label) · \(week.days.count) sedute") }
+                            DisclosureGroup("Tutte le prescrizioni: esercizi, serie, carichi, RPE/RIR, recuperi, pause, lati e drop") {
+                                LazyVStack(alignment: .leading, spacing: 8) {
+                                    ForEach(Array(lines.enumerated()), id: \.offset) { line in Text(line.element).font(.subheadline) }
+                                }
+                            }
+                        }
+                        ForEach(plan.orderedDays) { day in
                             PivotCard {
                                 Text(day.name).font(.headline)
                                 ForEach(day.exercises) { exercise in
-                                    Text("\(exercise.name) · \(exercise.sets) × \(exercise.reps) · recupero \(ActivityTiming.duration(exercise.restSeconds))").font(.subheadline)
+                                    Text(exercise.prescribedSets == nil ? "\(exercise.name) · \(exercise.sets) × \(exercise.reps) · recupero \(ActivityTiming.duration(exercise.restSeconds))" : "\(exercise.name) · \(exercise.prescriptionSummary)").font(.subheadline)
                                 }
                             }
                         }
@@ -543,7 +581,7 @@ struct TrainingSessionView: View {
                     ExerciseThumbnail(exercise: exercise).frame(width: 64, height: 64)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("\(index + 1). \(exercise.name)").font(.headline)
-                        Text("\(exercise.sets) serie × \(exercise.reps) · recupero \(ActivityTiming.duration(exercise.restSeconds))")
+                        Text("\(exercise.prescriptionSummary) · recupero \(ActivityTiming.duration(exercise.restSeconds))")
                             .font(.caption).foregroundStyle(PivotTheme.muted)
                         Text("Cronologia e progressi").font(.caption.weight(.semibold)).foregroundStyle(PivotTheme.blue)
                     }
@@ -717,6 +755,13 @@ struct TrainingSessionView: View {
                         .font(.caption).foregroundStyle(PivotTheme.blue)
                         .accessibilityIdentifier("set-previous-\(exercise.id)-\(setIndex)")
                 }
+                if set.prescription != nil {
+                    TrainingProgramSetEntry(set: $session.exercises[exerciseIndex].sets[setIndex], exercise: exercise)
+                        .disabled(!hasStarted || store.locked || store.isRestoring || set.isResolved || historicalEdit)
+                }
+                if setIndex == 0, let suggestion = exercise.progressionRule?.suggestion(for: session.exercises[exerciseIndex]) {
+                    Text(suggestion).font(.caption).foregroundStyle(PivotTheme.blue)
+                }
                 setFields(exerciseIndex: exerciseIndex, setIndex: setIndex, exercise: exercise, set: set)
                 if isActive && !store.locked && !finishing {
                     quickSetEntry(exerciseIndex: exerciseIndex, setIndex: setIndex, target: target, previous: previous)
@@ -753,8 +798,8 @@ struct TrainingSessionView: View {
     private func setFields(exerciseIndex: Int, setIndex: Int, exercise: TrainingExercise, set: TrainingSet) -> some View {
         HStack(spacing: 6) {
             setTypeMenu(exerciseIndex: exerciseIndex, setIndex: setIndex)
-                .frame(width: 40)
-            if !exercise.usesDuration || exercise.weightedHold == true {
+                .frame(width: 40).disabled(set.prescription != nil)
+            if (!exercise.usesDuration || exercise.weightedHold == true) && !(exercise.separateSides == true && !exercise.usesDuration && set.prescription != nil) {
                 DecimalField(title: exercise.usesDuration ? "Zavorra" : "Carico", unit: "kg",
                              value: weightBinding(exerciseIndex: exerciseIndex, setIndex: setIndex),
                              identifier: "weight-\(exercise.id)-\(setIndex)", compact: true)
@@ -770,7 +815,7 @@ struct TrainingSessionView: View {
                     IntegerField(title: "Durata · s", value: $session.exercises[exerciseIndex].sets[setIndex].durationSeconds,
                                  identifier: "seconds-\(exercise.id)-\(setIndex)", compact: true).frame(maxWidth: .infinity)
                 }
-            } else {
+            } else if !(exercise.separateSides == true && set.prescription != nil) {
                 IntegerField(title: "Reps", value: $session.exercises[exerciseIndex].sets[setIndex].reps,
                              identifier: "reps-\(exercise.id)-\(setIndex)", compact: true).frame(maxWidth: .infinity)
             }
@@ -884,13 +929,19 @@ struct TrainingSessionView: View {
                     Text(setOptionsError).foregroundStyle(PivotTheme.amber)
                 }
                 Section("Tipo e intensità") {
-                    setTypeMenu(exerciseIndex: exerciseIndex, setIndex: setIndex, expanded: true)
+                    setTypeMenu(exerciseIndex: exerciseIndex, setIndex: setIndex, expanded: true).disabled(set.prescription != nil)
                     Toggle("Failure · cedimento", isOn: Binding(get: {
                         session.exercises[exerciseIndex].sets[setIndex].reachesFailure
                     }, set: { session.exercises[exerciseIndex].sets[setIndex].toFailure = $0 }))
                     if session.exercises[exerciseIndex].sets[setIndex].resolvedKind == .superset {
                         TextField("Gruppo Superset (es. A)", text: supersetBinding(exerciseIndex: exerciseIndex, setIndex: setIndex))
                             .textInputAutocapitalization(.characters)
+                    }
+                }
+                if set.prescription == nil {
+                    Section("Sforzo effettivo · opzionale") {
+                        TrainingProgramSetEntry(set: $session.exercises[exerciseIndex].sets[setIndex], exercise: exercise)
+                            .disabled(!hasStarted || store.locked || store.isRestoring || historicalEdit)
                     }
                 }
                 Section("Recupero · \(set.restSeconds ?? exercise.restSeconds) s") {
@@ -900,7 +951,7 @@ struct TrainingSessionView: View {
                     Button("Usa il recupero della scheda") {
                         session.exercises[exerciseIndex].sets[setIndex].restSeconds = nil
                     }
-                    Text("Il timer parte quando segni la serie fatta. Questo valore resta salvato per la prossima volta.")
+                    Text(set.prescription?.sequenceGroupID == nil ? "Il timer parte quando segni la serie fatta. Questo valore resta salvato per la prossima volta." : "Il recupero principale parte soltanto dopo l’intero round heavy + drop, seguendo l’ordine prescritto.")
                         .font(.caption).foregroundStyle(PivotTheme.muted)
                 }
                 Section("Nota della serie") {
@@ -992,7 +1043,7 @@ struct TrainingSessionView: View {
         let workingNumber = session.exercises[exerciseIndex].sets[..<setIndex].filter { $0.resolvedKind == .working }.count + 1
         let badge = current == .working ? String(workingNumber) : current.badge
         return Menu {
-            ForEach(WorkoutSetAppearance.allCases.filter { $0 != .failure }) { appearance in
+            ForEach(WorkoutSetAppearance.allCases.filter { $0 != .failure && $0 != .testAttempt }) { appearance in
                 Button {
                     applySetAppearance(appearance, exerciseIndex: exerciseIndex, setIndex: setIndex)
                 } label: {
@@ -1062,6 +1113,7 @@ struct TrainingSessionView: View {
             case .backoff: kind = .backoff
             case .superset: kind = .superset
             case .dropSet: kind = .dropSet
+            case .testAttempt: return
             case .failure: return
             }
             session.exercises[exerciseIndex].sets[setIndex].kind = kind
@@ -1128,6 +1180,15 @@ struct TrainingSessionView: View {
     }
     private func startWorkout() {
         guard !hasStarted, !starting, !store.locked, !removed else { return }
+        if session.programID != nil {
+            let current = store.data.training ?? .init()
+            guard let plan = current.plans.first(where: { $0.id == session.planID }),
+                  let day = plan.payload.days.first(where: { $0.id == session.dayID }) else { message = "Il programma è cambiato: riapri la giornata."; return }
+            let fresh = current.makeSession(plan: plan, day: day, eventID: event?.id)
+            guard fresh.trainingMaxSnapshot == session.trainingMaxSnapshot,
+                  fresh.exercises.map(\.exercise) == session.exercises.map(\.exercise),
+                  fresh.loadIncrementKg == session.loadIncrementKg, fresh.phase == session.phase else { message = "Prescrizioni o TM cambiati: riapri la giornata prima di iniziare."; return }
+        }
         starting = true
         let library = store.data.training ?? TrainingLibrary(), snapshot = session
         let revision = store.data.updatedAt, calendarMinutes = event?.durationMinutes

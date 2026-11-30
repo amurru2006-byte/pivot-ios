@@ -1,0 +1,121 @@
+{
+  "id": "A5DD3BD2-9895-599B-839F-8BE11100D0AB",
+  "name": "TM paused heavy slow drop sintetico",
+  "formatVersion": 2,
+  "trainingMaxes": {
+    "squat": 85,
+    "bench_press": 100,
+    "deadlift": 110
+  },
+  "weeks": [
+    {
+      "id": "w1",
+      "weekNumber": 1,
+      "name": "Accumulo",
+      "phase": "accumulation",
+      "days": [
+        {
+          "id": "w1d1",
+          "name": "Panca e rematore",
+          "targetDurationMinutes": 90,
+          "exercises": [
+            {
+              "id": "bench-stable",
+              "name": "Panca piana",
+              "sets": 2,
+              "reps": "5",
+              "restSeconds": 120,
+              "coachNotes": "",
+              "prescribedSets": [
+                {
+                  "id": "62D3C7A2-C729-50CA-901B-5A2071B2226A",
+                  "kind": "warmup",
+                  "targetReps": 8,
+                  "targetPercentOfTrainingMax": 40
+                },
+                {
+                  "id": "69694E27-581D-5AF0-8DB9-599E8808239C",
+                  "kind": "working",
+                  "targetReps": 5,
+                  "targetPercentOfTrainingMax": 75,
+                  "targetRPE": 8
+                }
+              ],
+              "trainingMaxKey": "bench_press",
+              "movementPauseSeconds": 1,
+              "movementPausePosition": "petto"
+            },
+            {
+              "id": "row-stable",
+              "name": "Rematore monolaterale",
+              "sets": 4,
+              "reps": "5",
+              "restSeconds": 120,
+              "coachNotes": "",
+              "prescribedSets": [
+                {
+                  "id": "2DAFA04F-9008-55CC-84B3-6B3920C646F4",
+                  "kind": "working",
+                  "targetReps": 8,
+                  "targetLoadKg": 30,
+                  "side": "right",
+                  "sequenceGroupID": "48D32750-2DD4-5BEE-86D0-4FE6007F6209",
+                  "roundNumber": 1,
+                  "sequenceOrder": 1
+                },
+                {
+                  "id": "0B22964F-5F2D-52D0-B2F9-DB3123B43F9A",
+                  "kind": "working",
+                  "targetReps": 8,
+                  "targetLoadKg": 30,
+                  "side": "left",
+                  "sequenceGroupID": "48D32750-2DD4-5BEE-86D0-4FE6007F6209",
+                  "roundNumber": 1,
+                  "sequenceOrder": 2
+                },
+                {
+                  "id": "5C8D6D7C-097F-5B53-9405-681AEB9BAE29",
+                  "kind": "dropSet",
+                  "targetReps": 8,
+                  "targetLoadKg": 20,
+                  "side": "left",
+                  "dropSetParentSetID": "0B22964F-5F2D-52D0-B2F9-DB3123B43F9A",
+                  "sequenceGroupID": "48D32750-2DD4-5BEE-86D0-4FE6007F6209",
+                  "roundNumber": 1,
+                  "sequenceOrder": 3,
+                  "loadChangeBefore": true,
+                  "tempo": {
+                    "eccentricSeconds": 3,
+                    "pauseBottomSeconds": 1,
+                    "concentricSeconds": null,
+                    "pauseTopSeconds": 0,
+                    "concentricExplosive": true
+                  }
+                },
+                {
+                  "id": "0945CE36-0724-515E-BD9D-41B487BDBF89",
+                  "kind": "dropSet",
+                  "targetReps": 8,
+                  "targetLoadKg": 20,
+                  "side": "right",
+                  "dropSetParentSetID": "2DAFA04F-9008-55CC-84B3-6B3920C646F4",
+                  "sequenceGroupID": "48D32750-2DD4-5BEE-86D0-4FE6007F6209",
+                  "roundNumber": 1,
+                  "sequenceOrder": 4,
+                  "tempo": {
+                    "eccentricSeconds": 3,
+                    "pauseBottomSeconds": 1,
+                    "concentricSeconds": null,
+                    "pauseTopSeconds": 0,
+                    "concentricExplosive": true
+                  }
+                }
+              ],
+              "separateSides": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

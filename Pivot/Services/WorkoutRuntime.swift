@@ -32,6 +32,9 @@ enum WorkoutRuntime {
                   session.exercises[ei].skipped != true, !session.exercises[ei].sets[si].isResolved else { return }
             let exercise = session.exercises[ei].exercise
             var set = session.exercises[ei].sets[si]
+            if exercise.separateSides == true && !exercise.usesDuration && set.prescription != nil && ["kg+", "kg-", "reps+", "reps-"].contains(action) {
+                status = "Apri Pivot per registrare carico e ripetizioni di ciascun lato"; await update(session); return
+            }
             switch action {
             case "kg+": set.kg = min(2000, (set.kg ?? 0) + 2.5)
             case "kg-": set.kg = max(0, (set.kg ?? 0) - 2.5)
@@ -53,7 +56,7 @@ enum WorkoutRuntime {
             session.exercises[ei].sets[si] = set
             if ["kg+", "kg-"].contains(action) {
                 let target = TrainingSetTemplate.workingLoad(session.exercises[ei].sets)
-                if set.resolvedKind == .warmup {
+                if set.resolvedKind == .warmup && set.prescription == nil {
                     // A manual warm-up edit sets the new ratio; do not overwrite
                     // that edit by immediately applying its previous ratio.
                     if let target, target > 0, let kg = set.kg, kg > 0 {
@@ -116,7 +119,8 @@ enum WorkoutRuntime {
             kg: set.kg, reps: set.reps, seconds: set.durationSeconds, left: set.leftSeconds, right: set.rightSeconds,
             isometric: exercise.usesDuration, weighted: exercise.weightedHold == true, separateSides: exercise.separateSides == true,
             deadline: session.rest?.deadline, pausedSeconds: session.rest?.remainingWhenPaused,
-            status: next == nil ? "Serie registrate" : status, isDone: next == nil,
+            status: next == nil ? "Serie registrate" : (exercise.separateSides == true && !exercise.usesDuration && set.prescription != nil
+                ? TrainingReports.performance(set, exercise: exercise) + " · modifica lati in Pivot" : status), isDone: next == nil,
             targetSets: exercise.sets, targetReps: exercise.reps,
             workingNumber: current.workingNumber, restExercise: origin?.exercise.name)
         let content = ActivityContent(state: state, staleDate: nil)

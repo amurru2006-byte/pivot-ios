@@ -61,6 +61,8 @@ enum ExerciseCatalog {
     /// Conservative mappings for the short labels used by the user's first
     /// imported plan. Ambiguous labels intentionally remain unmatched.
     static let legacyAliases: [String: String] = [
+        "thoracic rotation stretch": "Pivot_Thoracic_Rotation_in_Lunge",
+        "thoracic rotation in lunge": "Pivot_Thoracic_Rotation_in_Lunge",
         "bench press": "Barbell_Bench_Press_-_Medium_Grip",
         "cable fly": "Cable_Crossover",
         "calf raises": "Standing_Calf_Raises",

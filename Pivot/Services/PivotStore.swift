@@ -80,6 +80,10 @@ final class PivotStore: ObservableObject {
         if ProcessInfo.processInfo.arguments.contains("--training-history-test") { storageName = "PivotTrainingHistoryTests" }
         if ProcessInfo.processInfo.arguments.contains("--training-concern-test") { storageName = "PivotTrainingConcernTests" }
         if ProcessInfo.processInfo.arguments.contains("--training-phase-test") { storageName = "PivotTrainingPhaseTests" }
+        if ProcessInfo.processInfo.arguments.contains("--interaction-test"), ProcessInfo.processInfo.arguments.contains("--training-program-test"),
+           let id = UUID(uuidString: ProcessInfo.processInfo.environment["PIVOT_QA_PROGRAM_ID"] ?? "") {
+            storageName = "PivotTrainingProgramQA-" + id.uuidString
+        }
         if ProcessInfo.processInfo.arguments.contains("--interaction-test"), ProcessInfo.processInfo.arguments.contains("--recovery-forecast-test"),
            let id = UUID(uuidString: ProcessInfo.processInfo.environment["PIVOT_QA_RECOVERY_ID"] ?? "") { storageName = "PivotRecoveryQA-" + id.uuidString }
         if ProcessInfo.processInfo.arguments.contains("--interaction-test"), ProcessInfo.processInfo.arguments.contains("--training-forecast-test"),
@@ -719,12 +723,14 @@ final class PivotStore: ObservableObject {
             if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > StudyFiles.maximumBytes { throw StudyFileError.tooLarge }
             let bytes = try Data(contentsOf: url)
             try StudyFiles.validate(bytes)
-            guard let pdf = PDFDocument(data: bytes), !pdf.isLocked, (1...100).contains(pdf.pageCount) else { throw StudyFileError.invalidPDF }
-            let payload = try TrainingPDFFormat.parse(pdf.string ?? "")
+            guard let pdf = PDFDocument(data: bytes), !pdf.isLocked, (1...500).contains(pdf.pageCount) else { throw StudyFileError.invalidPDF }
+            var plan = try TrainingPDFImport.parse(pdf.string ?? "")
+            guard plan.program != nil || pdf.pageCount <= 100 else { throw StudyFileError.invalidPDF }
             let document = StudyDocument(name: url.lastPathComponent, byteCount: bytes.count)
             try FileManager.default.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
             try bytes.write(to: StudyFiles.url(for: document.id, directory: destinationDirectory), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            return TrainingPlan(payload: payload, document: document)
+            plan.document = document
+            return plan
         }.value
     }
 

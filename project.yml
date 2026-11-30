@@ -8,8 +8,8 @@ settings:
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1,2"
     CODE_SIGNING_ALLOWED: NO
-    MARKETING_VERSION: "0.8.15"
-    CURRENT_PROJECT_VERSION: "37"
+    MARKETING_VERSION: "0.8.16"
+    CURRENT_PROJECT_VERSION: "38"
 packages:
   LLM:
     url: https://github.com/eastriverlee/LLM.swift.git
@@ -124,6 +124,7 @@ targets:
     sources:
       - path: Core
       - path: Pivot/Services/CoachDocumentReader.swift
+      - path: Pivot/Services/TrainingReportPDF.swift
       - path: Pivot/Services/CoachDocumentStorage.swift
       - path: Pivot/Services/CoachDocumentReplyFile.swift
       - path: Pivot/Services/CalendarCreationNative.swift

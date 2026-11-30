@@ -116,6 +116,11 @@ struct TrainingRevisionsView: View {
                 PivotCard {
                     Text(DisplayDate.label(revision.date, format: "d MMM yyyy HH:mm")).font(.headline)
                     Text(revision.payload.name)
+                    if let program = revision.program {
+                        Text("Versione programma: \(program.weeks.count) settimane")
+                        Text(program.currentTrainingMaxes.keys.sorted().map { "\($0): \(program.currentTrainingMaxes[$0]!.formatted()) kg" }.joined(separator: " · ")).font(.caption)
+                        Text("Il ripristino non può riscrivere settimane già iniziate o sostituire un checkpoint TM confermato.").font(.caption)
+                    }
                     Text("Fase scheda: \(revision.payload.phase?.label ?? "non dichiarata")").font(.caption)
                     if !revision.note.isEmpty { Text(revision.note).font(.caption).foregroundStyle(PivotTheme.blue) }
                     ForEach(revision.payload.days) { day in
@@ -125,7 +130,11 @@ struct TrainingRevisionsView: View {
                     Button("Ripristina questa versione") {
                         do {
                             var library = store.data.training ?? TrainingLibrary()
-                            try TrainingEdits.revise(planID: planID, payload: revision.payload, note: "Ripristino versione precedente", library: &library)
+                            if let restored = revision.program, let current = library.plans.first(where: { $0.id == planID })?.program {
+                                try TrainingProgramEdits.revise(planID: planID, expected: current, program: restored, library: &library)
+                            } else {
+                                try TrainingEdits.revise(planID: planID, payload: revision.payload, note: "Ripristino versione precedente", library: &library)
+                            }
                             if store.change({ $0.training = library }) { message = "Scheda ripristinata; storico conservato." }
                         } catch { message = error.localizedDescription }
                     }.buttonStyle(PivotSecondaryButton()).disabled(store.locked)

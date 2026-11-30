@@ -1,0 +1,37 @@
+{
+  "id": "7DF427BB-AD18-5B96-B9F9-DCB8BE7FB2C9",
+  "name": "Esempio minimo sintetico",
+  "formatVersion": 2,
+  "trainingMaxes": {},
+  "weeks": [
+    {
+      "id": "w1",
+      "weekNumber": 1,
+      "name": "W1",
+      "phase": "accumulation",
+      "days": [
+        {
+          "id": "w1d1",
+          "name": "A",
+          "exercises": [
+            {
+              "id": "squat",
+              "name": "Squat",
+              "sets": 1,
+              "reps": "5",
+              "restSeconds": 120,
+              "coachNotes": "",
+              "prescribedSets": [
+                {
+                  "id": "3942A243-2AFA-5F56-9D8E-6D02A9B12C5E",
+                  "kind": "working",
+                  "targetReps": 5
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

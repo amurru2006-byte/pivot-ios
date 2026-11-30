@@ -8,6 +8,7 @@ enum TrainingWorkoutContext {
         var set: TrainingSet
         var workingNumber: Int
         var prescription: String {
+            if let p = set.prescription { return TrainingPrescriptionText.label(p, exercise: exercise, loadKg: set.prescribedLoadKg) }
             let position = set.resolvedKind == .warmup ? "Warm-up \(set.number)" : "Serie \(workingNumber) di \(exercise.sets)"
             return "\(position) · \(exercise.reps)\(exercise.usesDuration ? "" : " reps")"
         }
