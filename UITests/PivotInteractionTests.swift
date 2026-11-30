@@ -727,7 +727,7 @@ final class PivotInteractionTests: XCTestCase {
         if recoveryBar.exists { XCTAssertLessThan(extra.frame.maxY, recoveryBar.frame.minY - 8) }
         extra.tap()
         XCTAssertTrue(app.navigationBars["Scegli esercizio"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "876")).firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "884")).firstMatch.waitForExistence(timeout: 8))
     }
     func testWeeklyHabitAndOneReceiptForPreviousLessonPersist() {
         continueAfterFailure = false

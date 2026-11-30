@@ -70,7 +70,8 @@ jobs:
     timeout-minutes: 180
     strategy:
       fail-fast: false
-      max-parallel: 4
+      # Limit UI runner fan-out; every shard, assertion and timeout is unchanged.
+      max-parallel: 2
       matrix:
         shard: [finance, workout, profile, pairing]
     steps:

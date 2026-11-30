@@ -19,6 +19,13 @@ struct TrainingIdentityImportReview: View {
         NavigationStack {
             Form {
                 if let original = source.program {
+                    Section("Programma") {
+                        Text(original.name).font(.headline)
+                        Text("\(original.weeks.count) settimane · \(original.weeks.reduce(0) { $0 + $1.days.count }) sedute")
+                        ForEach(original.trainingMaxes.keys.sorted(), id: \.self) { key in
+                            Text("TM iniziale \(key): \(original.trainingMaxes[key]!.formatted()) kg")
+                        }
+                    }
                     Section("Identità e storico") {
                         Text("Controlla le corrispondenze. Le varianti restano separate dal movimento; nessuna sessione viene modificata durante l’import.")
                         ForEach(TrainingIdentity.review(original, library: library)) { match in

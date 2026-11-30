@@ -17,9 +17,17 @@ final class TrainingProgramInteractionTests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["Palestra"].waitForExistence(timeout: 15)); app.tabBars.buttons["Palestra"].tap()
         let fixture = app.buttons["program-v2-fixture"]
         reveal(fixture, in: app); fixture.tap()
-        XCTAssertTrue(app.navigationBars["Importazione"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["12 settimane · 56 sedute"].exists)
-        let confirm = app.buttons["Usa questa scheda"]; reveal(confirm, in: app); confirm.tap()
+        XCTAssertTrue(app.navigationBars["Conferma identità V2"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["12 settimane · 56 sedute"].waitForExistence(timeout: 8))
+        let match = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Paused Bench Press → Bench Press")).firstMatch
+        reveal(match, in: app); XCTAssertTrue(match.exists)
+        let review = app.buttons["Rivedi tutte le settimane, varianti e prescrizioni"]
+        reveal(review, in: app); review.tap()
+        XCTAssertTrue(app.navigationBars["Programma V2 TEST"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["12 settimane · 56 sedute"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["TM iniziale bench: 100 kg"].waitForExistence(timeout: 8))
+        app.navigationBars["Programma V2 TEST"].buttons.element(boundBy: 0).tap()
+        let confirm = app.buttons["Conferma e importa programma V2"]; reveal(confirm, in: app); confirm.tap()
         XCTAssertTrue(app.staticTexts["Programma V2 TEST"].waitForExistence(timeout: 8))
     }
     private func verify(_ app: XCUIApplication) {
