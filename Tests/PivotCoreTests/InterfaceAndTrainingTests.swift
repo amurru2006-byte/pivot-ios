@@ -158,11 +158,11 @@ final class InterfaceAndTrainingTests: XCTestCase {
     func testOfflineCatalogHasMusclesUniqueIDsAndNoWrongBenchVariantImage() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let entries = try ExerciseCatalog.load(from: root.appendingPathComponent("Pivot/Resources/exercises.json"))
-        XCTAssertEqual(entries.count, 883)
-        XCTAssertEqual(Set(entries.map(\.id)).count, 883)
-        XCTAssertEqual(Set(entries.suffix(7).map(\.id)), Set([
+        XCTAssertEqual(entries.count, 884)
+        XCTAssertEqual(Set(entries.map(\.id)).count, 884)
+        XCTAssertEqual(Set(entries.suffix(8).map(\.id)), Set([
             "Pivot_90_90_Get_Ups", "Pivot_Ankle_Rocks", "Pivot_Thoracic_Rotation_in_Lunge", "Pivot_Shoulder_CARs",
-            "Pivot_Serratus_Wall_Slide", "Pivot_Hip_Hinge_Drill", "Pivot_Scapula_Push_Ups"
+            "Pivot_Serratus_Wall_Slide", "Pivot_Hip_Hinge_Drill", "Pivot_Scapula_Push_Ups", "Pivot_Chest_Supported_Row"
         ]))
         let bench = try XCTUnwrap(entries.first { $0.id == "Barbell_Bench_Press_-_Medium_Grip" })
         XCTAssertEqual(bench.primaryMuscles, ["chest"]); XCTAssertEqual(bench.secondaryMuscles, ["shoulders", "triceps"])

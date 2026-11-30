@@ -63,6 +63,7 @@ enum TrainingIdentity {
         .init(key: "dumbbell_lateral_raise", name: "Dumbbell Lateral Raise", catalogID: "Side_Lateral_Raise", aliases: []),
         .init(key: "face_pull", name: "Face Pull", catalogID: "Face_Pull", aliases: []),
         .init(key: "cable_crunch", name: "Cable Crunch", catalogID: "Cable_Crunch", aliases: []),
+        .init(key: "chest_supported_row", name: "Chest-Supported Row", catalogID: "Pivot_Chest_Supported_Row", aliases: []),
         .init(key: "preacher_curl", name: "Preacher Curl", catalogID: "Preacher_Curl", aliases: []),
         .init(key: "back_extension", name: "Back Extension", catalogID: "Hyperextensions_Back_Extensions", aliases: []),
         .init(key: "farmer_walk", name: "Farmer Walk", catalogID: "Farmers_Walk", aliases: ["Farmer Carry", "Farmer's Walk"]),
@@ -137,13 +138,16 @@ enum TrainingIdentity {
             if candidates.isEmpty && entry.key == "scapula_push_ups" {
                 candidates = known.filter { original in entry.aliases.contains { normalized($0) == normalized(original.name) } }
             }
+            if candidates.isEmpty, let catalogID = entry.catalogID {
+                candidates = known.filter { $0.catalogID == catalogID }
+            }
             let ids = Set(candidates.map(\.canonicalID))
             if ids.count > 1 { ambiguous = true }
             else {
                 // An existing canonical ID always wins over a new default ID.
                 let declaredCanonical = normalized(original.name) == normalized(entry.name) ? explicit : nil
                 result.exerciseID = candidates.first?.canonicalID ?? explicitEntry?.key ?? declaredCanonical ?? entry.key
-                result.name = candidates.first?.name ?? entry.name
+                result.name = entry.key == "scapula_push_ups" ? candidates.first?.name ?? entry.name : entry.name
                 result.catalogID = candidates.first?.catalogID ?? original.catalogID ?? entry.catalogID
             }
         } else if let overrideID { result.exerciseID = overrideID }

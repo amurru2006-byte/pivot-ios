@@ -89,7 +89,14 @@ final class TrainingIdentityTests: XCTestCase {
         declared.name = "Paused Conventional Deadlift"
         let byID = TrainingIdentity.match(declared, library: .init()).target
         XCTAssertEqual(byID.name, "Bench Press"); XCTAssertNil(byID.variant?.stance)
-        for name in ["Lat Machine", "Assisted Pull Up", "Romanian Deadlift", "Chest-Supported Row"] {
+        let rowA = TrainingIdentity.match(exercise("Chest-Supported Row", id: "import-a"), library: .init()).target
+        let rowB = TrainingIdentity.match(exercise("Chest-Supported Row", id: "import-b"), library: .init()).target
+        XCTAssertEqual(rowA.canonicalID, rowB.canonicalID)
+        var italian = history()
+        italian.sessions[0].exercises[0].exercise.name = "Panca piana con bilanciere"
+        italian.sessions[0].exercises[0].exercise.catalogID = "Barbell_Bench_Press_-_Medium_Grip"
+        XCTAssertEqual(TrainingIdentity.match(exercise("Paused Bench Press"), library: italian).target.canonicalID, "existing-squat")
+        for name in ["Lat Machine", "Assisted Pull Up", "Romanian Deadlift"] {
             let original = exercise(name, id: name)
             XCTAssertEqual(TrainingIdentity.match(original, library: history()).target, original)
         }

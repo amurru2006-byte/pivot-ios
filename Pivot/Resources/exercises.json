@@ -14656,5 +14656,16 @@
     "secondaryMuscles": [],
     "category": "activation",
     "images": []
+  },
+  {
+    "id": "Pivot_Chest_Supported_Row",
+    "name": "Chest-Supported Row",
+    "equipment": null,
+    "primaryMuscles": [
+      "middle back"
+    ],
+    "secondaryMuscles": [],
+    "category": "strength",
+    "images": []
   }
 ]
