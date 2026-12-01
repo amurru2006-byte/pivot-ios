@@ -17,8 +17,12 @@ struct WorkoutRecoveryBar: View {
                 HStack(spacing: 12) {
                     if let rest = session.rest {
                         TimelineView(.periodic(from: Date(), by: 1)) { context in
-                            Text(ActivityTiming.duration(rest.remaining(at: context.date)))
+                            restClock(rest, at: context.date)
                                 .font(.title3.bold()).monospacedDigit().accessibilityIdentifier("workout-rest-countdown")
+                        }
+                    } else if let window = session.effortWindow {
+                        TimelineView(.periodic(from: Date(), by: 1)) { context in
+                            effortClock(window, at: context.date)
                         }
                     }
                     Text(next?.exercise.name ?? (session.rest == nil ? "Serie registrate" : "Ultimo recupero"))
@@ -51,9 +55,9 @@ struct WorkoutRecoveryBar: View {
                 TimelineView(.periodic(from: Date(), by: 1)) { context in
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(rest.deadline == nil ? "Recupero in pausa" : rest.remaining(at: context.date) == 0 ? "Recupero terminato" : "Recupero")
+                            Text(rest.deadline == nil ? "Recupero in pausa" : rest.remaining(at: context.date) == 0 ? "Preparazione e serie" : "Recupero")
                                 .font(.caption.weight(.semibold)).foregroundStyle(PivotTheme.muted)
-                            Text(ActivityTiming.duration(rest.remaining(at: context.date)))
+                            restClock(rest, at: context.date)
                                 .font(.system(.title, design: .rounded, weight: .bold)).monospacedDigit()
                                 .accessibilityIdentifier("workout-rest-countdown")
                         }
@@ -66,6 +70,11 @@ struct WorkoutRecoveryBar: View {
                 if let origin = TrainingWorkoutContext.restOrigin(in: session) {
                     Text(origin.exercise.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                         .accessibilityIdentifier("workout-rest-exercise")
+                }
+            }
+            if session.rest == nil, let window = session.effortWindow {
+                TimelineView(.periodic(from: Date(), by: 1)) { context in
+                    effortClock(window, at: context.date)
                 }
             }
             HStack(spacing: 8) {
@@ -90,6 +99,20 @@ struct WorkoutRecoveryBar: View {
                 }
             }
         }
+    }
+    @ViewBuilder private func restClock(_ rest: TrainingRest, at now: Date) -> some View {
+        if rest.deadline == nil || rest.remaining(at: now) > 0 {
+            Text(TrainingEffortTiming.clock(rest.remaining(at: now)))
+        } else if let window = session.effortWindow, window.lateSeconds(at: now) > 0 {
+            Text("+" + TrainingEffortTiming.clock(window.lateSeconds(at: now)))
+                .foregroundStyle(.red).accessibilityLabel("Ritardo stimato")
+        } else { Text(session.effortWindow == nil ? "Recupero terminato" : "Serie in corso").font(.subheadline) }
+    }
+    @ViewBuilder private func effortClock(_ window: TrainingEffortWindow, at now: Date) -> some View {
+        if window.lateSeconds(at: now) > 0 {
+            Text("Ritardo stimato +" + TrainingEffortTiming.clock(window.lateSeconds(at: now)))
+                .foregroundStyle(.red).monospacedDigit().accessibilityIdentifier("workout-effort-delay")
+        } else { Text("Serie in corso").font(.subheadline) }
     }
     private var audioControl: some View {
         let sounding = audio.alerting.contains(WorkoutRestAlarm.id(sessionID: session.id))

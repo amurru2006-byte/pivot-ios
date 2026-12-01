@@ -465,8 +465,8 @@ struct TrainingSessionView: View {
                 if hasStarted && session.end == nil && !removed {
                     let next = TrainingWorkoutContext.next(in: session, focusedSetID: controlsFocusID ?? WorkoutRuntime.focusedSet[session.id])
                     WorkoutRecoveryBar(session: session, next: next,
-                        pause: { session.rest?.togglePause(); save() },
-                        reset: { session.rest?.resetCountdown(); save() },
+                        pause: { session.rest?.togglePause(); TrainingEffortTiming.restChanged(in: &session); save() },
+                        reset: { session.rest?.resetCountdown(); TrainingEffortTiming.restChanged(in: &session); save() },
                         advance: {
                             WorkoutRuntime.finishRest(&session)
                             controlsFocusID = next?.set.id
@@ -897,7 +897,7 @@ struct TrainingSessionView: View {
         }
     }
     private func toggleSetCompletion(exerciseIndex: Int, setIndex: Int, exercise: TrainingExercise) {
-        let outcome = TrainingCompletion.toggle(in: &session, exerciseIndex: exerciseIndex, setIndex: setIndex)
+        let outcome = TrainingCompletion.toggle(in: &session, exerciseIndex: exerciseIndex, setIndex: setIndex, timingLibrary: store.data.training)
         if outcome == .invalid {
             message = exercise.usesDuration ? "Inserisci durata e, se selezionata, zavorra prima di segnare Fatta." : "Inserisci carico e Reps prima di segnare Fatta."
             return

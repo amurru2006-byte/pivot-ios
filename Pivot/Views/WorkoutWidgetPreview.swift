@@ -3,6 +3,7 @@ import SwiftUI
 /// Visual QA uses exactly the view compiled into the extension. This preview
 /// is not a claim that the simulator reproduces system Lock Screen behavior.
 struct WorkoutWidgetPreview: View {
+    @State private var timingStart = Date()
     private func state(_ exercise: String, iso: Bool = false, sides: Bool = false, weighted: Bool = false) -> WorkoutAttributes.ContentState {
         .init(exercise: exercise, setID: "preview", number: 2, kind: "Working", kg: 70, reps: 6,
               seconds: 30, left: 25, right: 30, isometric: iso, weighted: weighted, separateSides: sides,
@@ -10,6 +11,20 @@ struct WorkoutWidgetPreview: View {
               targetReps: iso ? "30 s per lato" : "4–6", workingNumber: 1)
     }
     var body: some View {
+        if ProcessInfo.processInfo.arguments.contains("--effort-preview-test") {
+            VStack {
+                WorkoutLiveView(sessionID: "timing-preview", state: timingState)
+                Text("Anteprima sintetica: non è il blocco schermo di iOS.").font(.caption)
+            }.padding()
+        } else { normalPreview }
+    }
+    private var timingState: WorkoutAttributes.ContentState {
+        var value = state("Bench Press Timing QA")
+        value.deadline = timingStart.addingTimeInterval(15)
+        value.lateAt = timingStart.addingTimeInterval(20)
+        return value
+    }
+    private var normalPreview: some View {
         ScrollView {
         VStack(spacing: 16) {
             Text("Anteprima layout Live Activity").font(.headline)

@@ -102,8 +102,8 @@ enum BackupCodec {
                   && ($0.hasDuration ? $0.minutes > 0 : $0.minutes >= 0)
                   && ($0.paymentTiming != .chosenDate || $0.promisedPaymentDate != nil) }),
               data.moves.allSatisfy({ $0.proposedEnd > $0.proposedStart }),
-              data.payments.allSatisfy({ payment in payment.amountCents > 0 && incomeIDs.contains(payment.incomeID) }),
-              data.income.allSatisfy({ entry in receiptTotals[entry.id, default: 0] == entry.paidCents }) else { throw BackupError.invalidData }
+              data.payments.allSatisfy({ payment in payment.amountCents > 0 && incomeIDs.contains(payment.incomeID) }) else { throw BackupError.invalidData }
+        try IncomeSettlement.validate(data)
         try HistoricalIncome.validate(data)
         if let reviews = data.workoutReviews {
             guard Set(reviews.map(\.id)).count == reviews.count,

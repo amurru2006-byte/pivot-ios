@@ -1,0 +1,93 @@
+import Foundation
+
+struct TrainingEffortSample: Codable, Equatable {
+    var key: String
+    var estimatedSeconds: Int
+    var observedSeconds: Int
+    var lateSeconds: Int
+    var eligibleForLearning: Bool
+    var isValid: Bool {
+        !key.isEmpty && key.count <= 2000 && (1...172800).contains(estimatedSeconds)
+            && (0...172800).contains(observedSeconds) && lateSeconds == max(0, observedSeconds - estimatedSeconds)
+    }
+}
+struct TrainingEffortWindow: Codable, Equatable {
+    var targetSetID: UUID
+    var readyAt: Date
+    var estimatedSeconds: Int
+    var key: String
+    var eligibleForLearning: Bool
+    var lateAt: Date { readyAt.addingTimeInterval(Double(estimatedSeconds)) }
+    func lateSeconds(at date: Date) -> Int { max(0, Int(date.timeIntervalSince(lateAt))) }
+    var isValid: Bool { readyAt.timeIntervalSinceReferenceDate.isFinite && (1...172800).contains(estimatedSeconds) && !key.isEmpty && key.count <= 2000 }
+}
+
+/// A timing allowance, not a sensor measurement of execution or distraction.
+/// Only explicit new completion windows train it; old history is never inferred.
+enum TrainingEffortTiming {
+    static func clock(_ seconds: Int) -> String { String(format: "%02d:%02d", max(0, seconds) / 60, max(0, seconds) % 60) }
+    static func reps(_ set: TrainingSet, exercise: TrainingExercise) -> Int {
+        if let value = set.reps, value > 0 { return value }
+        return set.prescription?.targetReps ?? exercise.reps.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }.first ?? 8
+    }
+    static func key(exercise: TrainingExercise, sets: [TrainingSet]) -> String {
+        let shape = sets.map { "\($0.resolvedKind.rawValue):\(reps($0, exercise: exercise)):\($0.durationSeconds ?? $0.prescription?.targetDurationSeconds ?? 0):\($0.prescription?.side?.rawValue ?? "both"):\($0.prescription?.tempo?.label ?? ""):\($0.prescription?.movementPauseSeconds ?? 0)" }.joined(separator: "|")
+        return CoachDocumentSource.digest(Data((exercise.canonicalID + "|" + exercise.variantLabel + "|" + shape).utf8))
+    }
+    static func seed(exercise: TrainingExercise, sets: [TrainingSet]) -> Int {
+        let name = EventCoalescer.normalized(exercise.name)
+        let setup: Double = name.contains("bench") || name.contains("panca") ? 45 : name.contains("squat") || name.contains("deadlift") ? 40 : 25
+        var effort = 0.0
+        for set in sets {
+            if exercise.usesDuration {
+                effort += Double(exercise.separateSides == true ? (set.leftSeconds ?? set.durationSeconds ?? 30) + (set.rightSeconds ?? set.durationSeconds ?? 30) + 10 : set.durationSeconds ?? set.prescription?.targetDurationSeconds ?? 30)
+            } else {
+                var reps = Self.reps(set, exercise: exercise)
+                if exercise.separateSides == true && set.prescription?.side == nil { reps = (set.leftReps ?? reps) + (set.rightReps ?? reps) }
+                let tempo = set.prescription?.tempo ?? exercise.tempo
+                let seconds = (tempo?.eccentricSeconds ?? 2) + (tempo?.pauseBottomSeconds ?? 0)
+                    + (tempo?.concentricSeconds ?? 1.5) + (tempo?.pauseTopSeconds ?? 0)
+                    + (set.prescription?.movementPauseSeconds ?? exercise.movementPauseSeconds ?? 0)
+                effort += Double(max(1, reps)) * max(1, seconds)
+            }
+            if set.prescription?.loadChangeBefore == true { effort += 15 }
+        }
+        // Includes returning safely from the lift, reaching the phone and logging.
+        return min(172800, max(15, Int(ceil(setup + effort + 8 + Double(max(0, sets.count - 1)) * 3))))
+    }
+    static func estimate(key: String, seed: Int, library: TrainingLibrary?) -> Int {
+        let samples = (library?.sessions ?? []).filter { $0.durationExcluded != true }.sorted { $0.start < $1.start }.flatMap(\.exercises).flatMap(\.sets)
+            .filter { $0.done && $0.skipped != true }.compactMap(\.effortTiming)
+            .filter { $0.key == key && $0.eligibleForLearning && $0.isValid }
+            .map(\.observedSeconds).filter { $0 >= max(10, seed * 2 / 5) && $0 <= min(seed * 135 / 100, seed + 20) }
+        guard samples.count >= 3 else { return seed }
+        let values = Array(samples.suffix(12)).sorted()
+        let median = values.count % 2 == 0 ? (values[values.count / 2 - 1] + values[values.count / 2]) / 2 : values[values.count / 2]
+        return max(seed * 70 / 100, min(seed * 110 / 100, median))
+    }
+    static func prepare(in session: inout TrainingSession, library: TrainingLibrary?, now: Date) {
+        guard session.end == nil, let next = TrainingWorkoutContext.next(in: session, focusedSetID: nil) else { session.effortWindow = nil; return }
+        guard let log = session.exercises.first(where: { $0.exercise.id == next.exercise.id }) else { return }
+        let members = TrainingSequence.members(of: next.set, in: log)
+        let group = members.isEmpty ? [next.set] : members
+        guard let last = group.last else { return }
+        if session.effortWindow?.targetSetID == last.id { return }
+        let key = Self.key(exercise: next.exercise, sets: group)
+        let seconds = estimate(key: key, seed: seed(exercise: next.exercise, sets: group), library: library)
+        session.effortWindow = .init(targetSetID: last.id, readyAt: session.rest?.deadline ?? now,
+                                    estimatedSeconds: seconds, key: key, eligibleForLearning: true)
+    }
+    static func completed(setID: UUID, session: TrainingSession, now: Date) -> TrainingEffortSample? {
+        guard let window = session.effortWindow, window.targetSetID == setID, window.isValid,
+              now >= window.readyAt, now.timeIntervalSince(window.readyAt) <= 172800 else { return nil }
+        let seconds = Int(now.timeIntervalSince(window.readyAt))
+        let log = session.exercises.first { $0.sets.contains { $0.id == setID } }
+        let current = log.flatMap { value in value.sets.first(where: { $0.id == setID }).map { key(exercise: value.exercise, sets: TrainingSequence.members(of: $0, in: value)) } }
+        return .init(key: window.key, estimatedSeconds: window.estimatedSeconds, observedSeconds: seconds,
+                     lateSeconds: max(0, seconds - window.estimatedSeconds), eligibleForLearning: window.eligibleForLearning && current == window.key)
+    }
+    static func restChanged(in session: inout TrainingSession) {
+        session.effortWindow?.eligibleForLearning = false
+        if let deadline = session.rest?.deadline { session.effortWindow?.readyAt = deadline }
+    }
+}

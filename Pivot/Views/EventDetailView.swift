@@ -23,6 +23,9 @@ struct EventDetailView: View {
     @State private var ambiguousStudent = false
     @State private var editingStudent = false
     @State private var lessonAmount = ""
+    @State private var excessChoice: IncomeExcessChoice?
+    @State private var includeArrears = false
+    @State private var incomeCategoryID: String?
     @State private var receivedAmount = ""
     @State private var received = false
     @State private var receiptDate = Date()
@@ -138,7 +141,7 @@ struct EventDetailView: View {
                     // A notification supplies an explicit outcome; don't replace it with an old draft outcome.
                     let selectedOutcome = record.status
                     record = draft.record; rule = draft.rule; studentName = draft.studentName; selectedClientID = draft.clientID
-                    lessonAmount = draft.lessonAmount; receivedAmount = draft.receivedAmount; received = draft.received; receiptDate = draft.receiptDate
+                    lessonAmount = draft.lessonAmount; excessChoice = draft.excessChoice; includeArrears = draft.includeArrears ?? false; incomeCategoryID = draft.incomeCategoryID; receivedAmount = draft.receivedAmount; received = draft.received; receiptDate = draft.receiptDate
                     paymentTiming = draft.paymentTiming ?? .everyLesson
                     promisedPaymentDate = draft.promisedPaymentDate ?? Date()
                     rememberPaymentCadence = draft.rememberPaymentCadence ?? false
@@ -425,11 +428,15 @@ struct EventDetailView: View {
                 if record.timingFromCalendar == true, let client = selectedClient, client.rateCents > 0 {
                     Text("Compenso suggerito: \(Money.display(client.rateCents))\(client.billingMode == .hourly ? "/ora" : ""). Nessun pagamento è dato per ricevuto.").font(.caption).foregroundStyle(PivotTheme.muted)
                 }
+                IncomeCategoryPicker(selection: $incomeCategoryID)
                 Toggle("Ho già ricevuto un pagamento", isOn: $received)
                 if received {
+                    Toggle("Questo pagamento comprende anche gli arretrati", isOn: $includeArrears)
                     TextField("Euro ricevuti oggi (anche lezioni precedenti)", text: $receivedAmount).keyboardType(.decimalPad).accessibilityIdentifier("lesson-received-amount")
                     DatePicker("Data incasso", selection: $receiptDate)
-                    Text("Distribuirò il pagamento sulle lezioni di questo studente, dalla più vecchia.").font(.caption).foregroundStyle(PivotTheme.muted)
+                    IncomeExcessFields(received: Money.cents(from: receivedAmount) ?? 0,
+                        due: eventPaymentDue, choice: $excessChoice)
+                    Text(includeArrears ? "Distribuirò il pagamento sulle lezioni di questo studente, dalla più vecchia." : "Il pagamento riguarda questa attività; la mancia non salda altri arretrati.").font(.caption).foregroundStyle(PivotTheme.muted)
                 }
                 PaymentTermsFields(timing: $paymentTiming, promisedDate: $promisedPaymentDate, remember: $rememberPaymentCadence, studentName: selectedClient?.name ?? studentName)
                 Text("Il conto sale solo per i soldi ricevuti. La parte non pagata resta in ‘Da incassare’. Salva quando hai indicato l'esito della lezione.").font(.caption).foregroundStyle(PivotTheme.muted)
@@ -491,6 +498,13 @@ struct EventDetailView: View {
         let cents = client.billingMode == .fixed ? client.rateCents : Money.lessonAmount(rateCents: client.rateCents, minutes: record.activeMinutes)
         lessonAmount = String(format: "%.2f", Double(cents) / 100).replacingOccurrences(of: ".", with: ",")
     }
+    private var eventPaymentDue: Int {
+        let amount = Money.cents(from: lessonAmount) ?? 0
+        guard let id = (selectedClient ?? StudentRecognition.recognize(title: studentName, clients: store.data.clients).client)?.id else { return amount }
+        let oldDebt = store.data.income.filter { $0.clientID == id && $0.date <= receiptDate }.map(\.outstandingCents).reduce(0,+)
+        let credit = IncomeSettlement.available(clientID: id, data: store.data, at: receiptDate)
+        return includeArrears ? max(0, amount + oldDebt - credit) : max(0, amount - max(0, credit - oldDebt))
+    }
     @discardableResult private func save() -> Bool {
         if let start = record.actualStart, let end = record.actualEnd, ActivityTiming.seconds(start: start, end: end) == nil {
             message = "La fine reale deve essere successiva all'inizio. Controlla anche la data se l'attività supera mezzanotte."; return false
@@ -513,8 +527,7 @@ struct EventDetailView: View {
             guard selectedClient != nil || !recognition.ambiguous else { message = "Ci sono più profili con questo nome: scegli quello giusto o unisci i doppioni da Entrate."; return false }
             client = selectedClient ?? recognition.client ?? Client(name: name, rateCents: 0)
             if received {
-                let balance = client.map { StudentPayments.balance(clientID: $0.id, data: store.data) } ?? 0
-                guard let paid = Money.cents(from: receivedAmount), paid > 0, paid <= amount + balance else { message = "L'incasso deve essere positivo e non superiore al saldo di questo studente, inclusa questa lezione."; return false }
+                guard let paid = Money.cents(from: receivedAmount), paid > 0, paid <= 100_000_000, paid <= eventPaymentDue || excessChoice != nil else { message = "Controlla l’incasso e scegli mancia o anticipo per la differenza."; return false }
                 collected = paid
             }
         }
@@ -528,13 +541,29 @@ struct EventDetailView: View {
             saved.trainingSessionID = stored.trainingSessionID
         }
         saved.logistics = store.record(for: event).logistics
+        var preparedIncome: AppData?
+        if let client, let cents, cents > 0 {
+            var next = store.data
+            guard let id = TutoringLedger.register(event: event, record: &saved, client: client, amountCents: cents, collectedCents: 0, paymentDate: receiptDate, data: &next, timing: paymentTiming, promisedDate: paymentTiming == .chosenDate ? promisedPaymentDate : nil) else { message = "Compenso non registrato: controlla il contatto."; return false }
+            if let i = next.income.firstIndex(where: { $0.id == id }) { next.income[i].categoryID = incomeCategoryID }
+            do {
+                if includeArrears, collected > 0 {
+                    guard StudentPayments.collect(clientID: client.id, cents: collected, date: receiptDate, excess: excessChoice, data: &next) else { message = "Controlla importo e differenza."; return false }
+                } else if collected > 0 {
+                    try IncomeSettlement.collect(incomeID: id, cents: collected, date: receiptDate, excess: excessChoice, data: &next)
+                }
+                _ = try BackupCodec.decode(BackupCodec.encodeCompact(next))
+            } catch { message = error.localizedDescription; return false }
+            if rememberPaymentCadence { StudentPayments.remember(paymentTiming, for: client.id, data: &next) }
+            preparedIncome = next
+        } else if let client, let cents {
+            var next = store.data
+            _ = TutoringLedger.register(event: event, record: &saved, client: client, amountCents: cents, collectedCents: 0, paymentDate: receiptDate, data: &next)
+            preparedIncome = next
+        }
         let ok = store.change { data in
             let previousStatus = data.records[event.id]?.status ?? .pending
-            if let client, let cents {
-                TutoringLedger.register(event: event, record: &saved, client: client, amountCents: cents, collectedCents: 0, paymentDate: receiptDate, data: &data, timing: paymentTiming, promisedDate: paymentTiming == .chosenDate ? promisedPaymentDate : nil)
-                if rememberPaymentCadence { StudentPayments.remember(paymentTiming, for: client.id, data: &data) }
-                if collected > 0 { StudentPayments.collect(clientID: client.id, cents: collected, date: receiptDate, data: &data) }
-            }
+            if let preparedIncome { data = preparedIncome }
             data.records[event.id] = saved; data.rules[event.id] = rule
             if previousStatus != saved.status && saved.status != .pending {
                 var coach = data.coachState
@@ -614,7 +643,7 @@ struct EventDetailView: View {
     private func closeAfterSaving() { onSaved?(); dismiss() }
     private var draft: ActivityDraft {
         ActivityDraft(record: record, rule: rule, studentName: studentName, clientID: selectedClientID, lessonAmount: lessonAmount,
-                      receivedAmount: receivedAmount, received: received, receiptDate: receiptDate,
+                      excessChoice: excessChoice, includeArrears: includeArrears, incomeCategoryID: incomeCategoryID, receivedAmount: receivedAmount, received: received, receiptDate: receiptDate,
                       paymentTiming: paymentTiming, promisedPaymentDate: promisedPaymentDate, rememberPaymentCadence: rememberPaymentCadence)
     }
     private var fingerprint: String {

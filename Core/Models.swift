@@ -247,6 +247,7 @@ struct IncomeEntry: Codable, Identifiable {
     var historicalSource: HistoricalIncomeSource? = nil
     var activity: IncomeActivityKind? = nil
     var billing: IncomeBilling? = nil
+    var categoryID: String? = nil
     var activityKind: IncomeActivityKind { activity ?? .lesson }
     var hasDuration: Bool { activityKind == .lesson || (activityKind != .gift && (billing ?? .hourly) == .hourly) }
     var outstandingCents: Int { max(0, amountCents - paidCents) }
@@ -263,6 +264,9 @@ struct Payment: Codable, Identifiable {
     var excludedFromBudget: Bool? = nil
     // A confirmed year is not a fabricated payment day/month.
     var receivedYear: Int? = nil
+    var kind: IncomeReceiptKind? = nil
+    var categoryID: String? = nil
+    var receiptKind: IncomeReceiptKind { kind ?? .compensation }
     var year: Int? { date.map { PivotDate.calendar.component(.year, from: $0) } ?? receivedYear }
     func occurred(from start: Date, to end: Date) -> Bool { date.map { $0 >= start && $0 < end } ?? false }
 }
@@ -383,6 +387,10 @@ struct AppData: Codable {
     var clients: [Client] = []
     var income: [IncomeEntry] = []
     var payments: [Payment] = []
+    var incomeAdvanceUses: [IncomeAdvanceUse]? = nil
+    var incomeCategories: [IncomeCategory]? = nil
+    var incomeCategoryPreferences: IncomeCategoryPreferences? = nil
+    var incomeCategoryNames: [String: String]? = nil
     var moves: [PlanMove] = []
     var settings = Settings()
     var ledger: AnnualLedger? = nil
@@ -422,6 +430,9 @@ struct ActivityDraft: Codable {
     var studentName: String
     var clientID: UUID?
     var lessonAmount: String
+    var excessChoice: IncomeExcessChoice? = nil
+    var includeArrears: Bool? = nil
+    var incomeCategoryID: String? = nil
     var receivedAmount: String
     var received: Bool
     var receiptDate: Date

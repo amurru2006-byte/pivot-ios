@@ -123,7 +123,8 @@ struct SavingsWeeklyReview: Equatable {
         }
         let receiptsByEntry = Dictionary(grouping: data.payments, by: \.incomeID)
         for entry in entries.values where isThisWeek(entry.date) {
-            let total = try (receiptsByEntry[entry.id] ?? []).reduce(0) { try add($0, $1.amountCents) }
+            let total = try (receiptsByEntry[entry.id] ?? []).filter { $0.receiptKind == .compensation }.reduce(0) { try add($0, $1.amountCents) }
+                + IncomeSettlement.applied(incomeID: entry.id, data: data)
             if total != entry.paidCents, !result.issues.contains(.unknownReceiptDates) {
                 result.issues.append(.unknownReceiptDates)
             }

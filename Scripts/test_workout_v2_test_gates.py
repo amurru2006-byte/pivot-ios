@@ -6,7 +6,7 @@ from workout_v2_test_gates import expected, verify
 class WorkoutV2GateTests(unittest.TestCase):
     def log(self, kind):
         return '\n'.join(f"Test Case '-[{suite} {method}]' passed (0.001 seconds)." for suite, method in expected(kind)) + (
-            '\nExecuted 1127 tests, with 0 failures\n' if kind == 'core' else '\n** TEST SUCCEEDED **\n')
+            '\nExecuted 1147 tests, with 0 failures\n' if kind == 'core' else '\n** TEST SUCCEEDED **\n')
 
     def test_accepts_complete_exact_synthetic_lists(self):
         for kind, count in [('core', 38), ('native', 3), ('ui', 2)]:
@@ -21,7 +21,7 @@ class WorkoutV2GateTests(unittest.TestCase):
                 with self.assertRaises(ValueError): verify(changed, kind)
 
     def test_rejects_missing_full_total_or_native_success(self):
-        with self.assertRaises(ValueError): verify(self.log('core').replace('Executed 1127', 'Executed 1089'), 'core')
+        with self.assertRaises(ValueError): verify(self.log('core').replace('Executed 1147', 'Executed 1089'), 'core')
         with self.assertRaises(ValueError): verify(self.log('native').replace('** TEST SUCCEEDED **', ''), 'native')
 
 

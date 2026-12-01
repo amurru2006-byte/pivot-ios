@@ -22,6 +22,7 @@ enum WorkoutRuntime {
         if ["pause", "reset", "next"].contains(action) {
             if action == "pause" { session.rest?.togglePause() }
             if action == "reset" { session.rest?.resetCountdown() }
+            if action == "pause" || action == "reset" { TrainingEffortTiming.restChanged(in: &session) }
             if action == "next" {
                 focusedSet[session.id] = TrainingWorkoutContext.next(in: session, focusedSetID: focusedSet[session.id])?.set.id
                 finishRest(&session)
@@ -47,7 +48,7 @@ enum WorkoutRuntime {
             case "right+": set.rightSeconds = min(86400, (set.rightSeconds ?? 0) + 1)
             case "right-": set.rightSeconds = max(0, (set.rightSeconds ?? 0) - 1)
             case "done":
-                let outcome = TrainingCompletion.toggle(in: &session, exerciseIndex: ei, setIndex: si)
+                let outcome = TrainingCompletion.toggle(in: &session, exerciseIndex: ei, setIndex: si, timingLibrary: store.data.training)
                 guard outcome != .invalid else { status = "Inserisci i valori prima di confermare"; await update(session); return }
                 set = session.exercises[ei].sets[si]
                 focusedSet[session.id] = nil
@@ -74,6 +75,8 @@ enum WorkoutRuntime {
         await update(session)
     }
     static func finishRest(_ session: inout TrainingSession) {
+        if let ready = session.effortWindow?.readyAt, ready > Date() { session.effortWindow?.readyAt = Date() }
+        session.effortWindow?.eligibleForLearning = false
         TrainingCompletion.finishRest(in: &session)
     }
     static func scheduleRest(_ session: TrainingSession, forceAlarm: Bool = false) async {
@@ -122,8 +125,9 @@ enum WorkoutRuntime {
             status: next == nil ? "Serie registrate" : (exercise.separateSides == true && !exercise.usesDuration && set.prescription != nil
                 ? TrainingReports.performance(set, exercise: exercise) + " · modifica lati in Pivot" : status), isDone: next == nil,
             targetSets: exercise.sets, targetReps: exercise.reps,
-            workingNumber: current.workingNumber, restExercise: origin?.exercise.name)
-        let content = ActivityContent(state: state, staleDate: nil)
+            workingNumber: current.workingNumber, restExercise: origin?.exercise.name,
+            lateAt: session.effortWindow?.lateAt)
+        let content = ActivityContent(state: state, staleDate: session.rest?.deadline)
         if activities.isEmpty && start {
             guard ActivityAuthorizationInfo().areActivitiesEnabled else { status = "Abilita Attività live nelle impostazioni di iOS"; return }
             do { _ = try Activity.request(attributes: WorkoutAttributes(sessionID: session.id.uuidString), content: content, pushType: nil); status = "" }

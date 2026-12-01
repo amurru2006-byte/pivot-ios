@@ -80,14 +80,14 @@ enum OrdinaryIncomePreparation {
         for entry in entries.values where entry.date >= start && entry.date < end {
             guard (0...entry.amountCents).contains(entry.paidCents) else { throw IncomeProjectionError.invalidData }
             var recorded = 0
-            for payment in paymentsByEntry[entry.id] ?? [] {
+            for payment in (paymentsByEntry[entry.id] ?? []).filter({ $0.receiptKind == .compensation }) {
                 guard (1...100_000_000).contains(payment.amountCents) else { throw IncomeProjectionError.invalidData }
                 recorded = try add(recorded, payment.amountCents)
             }
             // A legacy paid total without matching receipt rows proves neither
             // the collection date nor a zero-cash week. Keep earned work usable,
             // but withhold a cash/savings date until those receipts are reviewed.
-            if recorded != entry.paidCents { unknownDates += 1 }
+            if recorded + IncomeSettlement.applied(incomeID: entry.id, data: data) != entry.paidCents { unknownDates += 1 }
         }
         for payment in data.payments {
             try Task.checkCancellation()

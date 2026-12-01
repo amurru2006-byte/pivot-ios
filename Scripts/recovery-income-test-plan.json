@@ -1,0 +1,32 @@
+{
+  "IncomeSettlementTests": [
+    "testAdvanceTwentyThenTenSettlesTwoFifteenLessonsWithoutDoubleCash",
+    "testTipIncreasesCashAndDoesNotSettleOlderDebt",
+    "testAdvanceCompensatesSamePersonsArrearsOldestFirst",
+    "testAdvanceNeverPaysAnotherPersonAndCanBePartiallyUsed",
+    "testMissingExcessChoiceAndStaleConfirmationAreAtomic",
+    "testZeroCashCanUseExistingCreditWithoutNewReceipt",
+    "testCrossPersonOrOverspentAllocationsAreRejectedInBackups",
+    "testUsedAdvanceCannotBeReducedAndTipCorrectionDoesNotRepriceLesson",
+    "testBulkPaymentStillSettlesOldestLessonsAndRetainsExcessCredit",
+    "testRoundTripKeepsCreditSourcesAndLegacyNilKinds",
+    "testCategoriesSortByCashHoursAndMaturedRateNotUnusedAdvances",
+    "testCategoryFiltersDatesAndMissingHoursDoNotInventRates"
+  ],
+  "TrainingEffortTimingTests": [
+    "testAllowanceIncludesPreparationExecutionAndPhoneWithoutEarlyRed",
+    "testCompletionFreezesDelayAndClearsWindowWithoutStartButton",
+    "testAlarmDismissalDoesNotAlterClockAndExplicitResetExcludesLearning",
+    "testLearningUsesConsistentSamplesAndRejectsTenMinuteOutlier",
+    "testRepsTempoAndVariantAreDistinctLearningContexts",
+    "testHeavyDropRoundKeepsSingleWindowAndRestStartsAfterLastMember",
+    "testLegacyHistoryStaysUntimedAndNewWindowRoundTrips",
+    "testMinuteSecondFormattingAndReopenDoNotKeepOldSample"
+  ],
+  "ui": [
+    "testAdvanceThenReducedCashSettlesNextLessonAndSurvivesRelaunch",
+    "testTipAddsCashWithoutPayingTheOlderLesson",
+    "testCustomCategoryAndSortSelectionPersistWithoutRenamingContacts",
+    "testSharedWidgetViewTransitionsAtZeroAndOnlyCountsDelayAfterAllowance"
+  ]
+}

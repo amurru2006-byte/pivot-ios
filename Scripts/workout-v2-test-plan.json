@@ -177,12 +177,12 @@
       "testOpeningCheckpointDoesNotChangeTMOrCreateSession"
     ]
   ],
-  "core_total": 1114,
+  "core_total": 1147,
   "native_total": 31,
-  "ui_total": 111,
+  "ui_total": 115,
   "ui_shards": {
-    "finance": 24,
-    "workout": 37,
+    "finance": 27,
+    "workout": 38,
     "profile": 23,
     "pairing": 27
   }

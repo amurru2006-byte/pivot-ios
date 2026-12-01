@@ -48,6 +48,7 @@ struct StudentBalancePaymentView: View {
     @EnvironmentObject var store: PivotStore
     var clientID: UUID
     var clientName: String
+    @State private var excessChoice: IncomeExcessChoice?
     @State private var amount = ""
     @State private var date = Date()
     @State private var message: String?
@@ -59,6 +60,7 @@ struct StudentBalancePaymentView: View {
                 .accessibilityIdentifier("student-balance-total")
             DatePicker("Ricevuto il", selection: $date)
             TextField("Quanto hai ricevuto davvero, in euro?", text: $amount).keyboardType(.decimalPad).accessibilityIdentifier("student-balance-amount")
+            IncomeExcessFields(received: Money.cents(from: amount) ?? 0, due: max(0, balance - IncomeSettlement.available(clientID: clientID, data: store.data)), choice: $excessChoice)
             Text("L’importo verrà distribuito sulle lezioni non pagate, dalla più vecchia. Un pagamento parziale lascia il resto da incassare.").font(.caption).foregroundStyle(PivotTheme.muted)
             Button("Registra importo ricevuto") { collect(Money.cents(from: amount) ?? 0) }.buttonStyle(PivotPrimaryButton()).disabled(store.locked || (Money.cents(from: amount) ?? 0) <= 0)
             Button("Ho ricevuto tutto il saldo: \(Money.display(balance))") { collect(balance) }.buttonStyle(PivotSecondaryButton()).disabled(store.locked || balance == 0)
@@ -66,8 +68,9 @@ struct StudentBalancePaymentView: View {
         }
     }
     private func collect(_ cents: Int) {
-        guard cents > 0, cents <= balance else { message = "Inserisci un importo positivo entro il saldo. Un anticipo superiore al dovuto non viene registrato come compenso già guadagnato."; return }
-        if store.change({ data in _ = StudentPayments.collect(clientID: clientID, cents: cents, date: date, data: &data) }) {
+        var next = store.data
+        guard StudentPayments.collect(clientID: clientID, cents: cents, date: date, excess: excessChoice, data: &next) else { message = "Controlla importo e saldo; se c’è una differenza scegli mancia o anticipo."; return }
+        if store.change({ $0 = next }) {
             amount = ""; message = "Pagamento registrato. Il resto, se presente, rimane da incassare."
         }
     }

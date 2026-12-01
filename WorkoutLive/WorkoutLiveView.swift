@@ -6,9 +6,16 @@ import WidgetKit
 struct WorkoutLiveView: View {
     let sessionID: String
     let state: WorkoutAttributes.ContentState
-    private var resting: Bool { state.deadline != nil || state.pausedSeconds != nil }
+    var isStale: Bool = false
+    private var resting: Bool { state.pausedSeconds != nil || (state.deadline.map { $0 > Date() && !isStale } ?? false) }
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        TimelineView(.explicit([Date(), state.deadline, state.lateAt].compactMap { $0 }.sorted())) { clock in
+            content(at: clock.date)
+        }
+    }
+    private func content(at now: Date) -> some View {
+        let resting = state.pausedSeconds != nil || (state.deadline.map { $0 > now && !isStale } ?? false)
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(resting ? "Recupero · " + (state.restExercise ?? state.exercise) : state.isDone ? "Serie registrate" : state.exercise)
@@ -22,7 +29,7 @@ struct WorkoutLiveView: View {
             if resting {
                 HStack(spacing: 6) {
                     if let end = state.deadline {
-                        Text(timerInterval: Date()...max(Date(), end), countsDown: true)
+                        Text(timerInterval: now...max(now, end), countsDown: true, showsHours: false)
                             .font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
                             .foregroundStyle(.yellow).frame(maxWidth: .infinity, alignment: .leading)
                     } else {
@@ -46,6 +53,12 @@ struct WorkoutLiveView: View {
                     }
                 }
             } else if !state.isDone {
+                if let late = state.lateAt, now >= late {
+                    HStack {
+                        Text("Ritardo stimato +")
+                        Text(timerInterval: late...late.addingTimeInterval(172800), countsDown: false, showsHours: false).monospacedDigit()
+                    }.font(.caption.bold()).foregroundStyle(.red).accessibilityIdentifier("live-effort-delay")
+                }
                 HStack(spacing: 8) {
                     // Bilateral holds: adjust the two sides. Optional weight
                     // stays readable below and can be edited in the app.

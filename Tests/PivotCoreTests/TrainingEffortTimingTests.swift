@@ -1,0 +1,69 @@
+import XCTest
+@testable import PivotCore
+
+final class TrainingEffortTimingTests: XCTestCase {
+    private let now=Date(timeIntervalSince1970:1_700_000_000)
+    private func session() -> TrainingSession {
+        let e=TrainingExercise(id:"bench-qa",name:"Bench Press",sets:2,reps:"3",restSeconds:90,coachNotes:"")
+        return .init(planID:UUID(),dayName:"Timing QA",start:now,exercises:[.init(exercise:e,sets:[.init(number:1,kg:50,reps:3),.init(number:2,kg:50,reps:3)])])
+    }
+    func testAllowanceIncludesPreparationExecutionAndPhoneWithoutEarlyRed() throws {
+        var s=session();TrainingCompletion.toggle(in:&s,exerciseIndex:0,setIndex:0,now:now)
+        let window=try XCTUnwrap(s.effortWindow)
+        XCTAssertEqual(window.readyAt,now.addingTimeInterval(90));XCTAssertGreaterThan(window.estimatedSeconds,45)
+        XCTAssertEqual(window.lateSeconds(at:window.lateAt.addingTimeInterval(-1)),0)
+        XCTAssertEqual(window.lateSeconds(at:window.lateAt.addingTimeInterval(7)),7)
+    }
+    func testCompletionFreezesDelayAndClearsWindowWithoutStartButton() throws {
+        var s=session();TrainingCompletion.toggle(in:&s,exerciseIndex:0,setIndex:0,now:now)
+        let window=try XCTUnwrap(s.effortWindow)
+        TrainingCompletion.toggle(in:&s,exerciseIndex:0,setIndex:1,now:window.lateAt.addingTimeInterval(12))
+        XCTAssertEqual(s.exercises[0].sets[1].effortTiming?.lateSeconds,12);XCTAssertNil(s.effortWindow)
+        XCTAssertEqual(s.exercises[0].sets[1].effortTiming?.estimatedSeconds,window.estimatedSeconds)
+    }
+    func testAlarmDismissalDoesNotAlterClockAndExplicitResetExcludesLearning() throws {
+        var s=session();TrainingCompletion.toggle(in:&s,exerciseIndex:0,setIndex:0,now:now)
+        let previous=try XCTUnwrap(s.effortWindow);XCTAssertEqual(previous,s.effortWindow)
+        s.rest?.resetCountdown(now:now.addingTimeInterval(10));TrainingEffortTiming.restChanged(in:&s)
+        XCTAssertFalse(s.effortWindow?.eligibleForLearning ?? true);XCTAssertEqual(s.effortWindow?.readyAt,s.rest?.deadline)
+    }
+    func testLearningUsesConsistentSamplesAndRejectsTenMinuteOutlier() throws {
+        var library=TrainingLibrary()
+        for duration in [55,57,56,600] {
+            var s=session();s.exercises[0].sets[0].done=true
+            s.exercises[0].sets[0].effortTiming = .init(key:"qa",estimatedSeconds:60,observedSeconds:duration,lateSeconds:max(0,duration-60),eligibleForLearning:true)
+            library.sessions.append(s)
+        }
+        XCTAssertEqual(TrainingEffortTiming.estimate(key:"qa",seed:60,library:library),56)
+        XCTAssertEqual(TrainingEffortTiming.estimate(key:"other",seed:60,library:library),60)
+    }
+    func testRepsTempoAndVariantAreDistinctLearningContexts() {
+        let s=session(),e=s.exercises[0].exercise;var a=s.exercises[0].sets[0],b=a;b.reps=8
+        XCTAssertNotEqual(TrainingEffortTiming.key(exercise:e,sets:[a]),TrainingEffortTiming.key(exercise:e,sets:[b]))
+        XCTAssertGreaterThan(TrainingEffortTiming.seed(exercise:e,sets:[b]),TrainingEffortTiming.seed(exercise:e,sets:[a]))
+        a.reps=0;XCTAssertEqual(TrainingEffortTiming.reps(a,exercise:e),3)
+    }
+    func testHeavyDropRoundKeepsSingleWindowAndRestStartsAfterLastMember() throws {
+        var s=session();let group=UUID();let p=TrainingSetPrescription(targetReps:3,sequenceGroupID:group,roundNumber:1,sequenceOrder:1)
+        let d=TrainingSetPrescription(kind:.dropSet,targetReps:3,dropSetParentSetID:p.id,sequenceGroupID:group,roundNumber:1,sequenceOrder:2)
+        s.exercises[0].sets[0].prescription=p;s.exercises[0].sets[1].prescription=d;s.exercises[0].sets[1].kind = .dropSet
+        TrainingEffortTiming.prepare(in:&s,library:nil,now:now);let window=try XCTUnwrap(s.effortWindow)
+        TrainingCompletion.toggle(in:&s,exerciseIndex:0,setIndex:0,now:now.addingTimeInterval(10))
+        XCTAssertNil(s.rest);XCTAssertEqual(s.effortWindow,window)
+        TrainingCompletion.toggle(in:&s,exerciseIndex:0,setIndex:1,now:window.lateAt.addingTimeInterval(4))
+        XCTAssertNotNil(s.rest);XCTAssertEqual(s.exercises[0].sets[1].effortTiming?.lateSeconds,4)
+    }
+    func testLegacyHistoryStaysUntimedAndNewWindowRoundTrips() throws {
+        var s=session();var data=AppData();data.training = TrainingLibrary(sessions:[s])
+        let old=try BackupCodec.decode(BackupCodec.encode(data));XCTAssertNil(old.training?.sessions[0].effortWindow)
+        TrainingCompletion.toggle(in:&s,exerciseIndex:0,setIndex:0,now:now);data.training?.sessions=[s]
+        let result=try BackupCodec.decode(BackupCodec.encode(data));XCTAssertEqual(result.training?.sessions[0].effortWindow,s.effortWindow)
+    }
+    func testMinuteSecondFormattingAndReopenDoNotKeepOldSample() throws {
+        XCTAssertEqual(TrainingEffortTiming.clock(90),"01:30");XCTAssertEqual(TrainingEffortTiming.clock(3600),"60:00")
+        var s=session();TrainingCompletion.toggle(in:&s,exerciseIndex:0,setIndex:0,now:now)
+        let window=try XCTUnwrap(s.effortWindow);TrainingCompletion.toggle(in:&s,exerciseIndex:0,setIndex:1,now:window.lateAt)
+        TrainingCompletion.toggle(in:&s,exerciseIndex:0,setIndex:1,now:window.lateAt.addingTimeInterval(1))
+        XCTAssertNil(s.exercises[0].sets[1].effortTiming)
+    }
+}

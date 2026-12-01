@@ -15,6 +15,12 @@ enum IncomeEdits {
     // Changing the compensation never invents a receipt/refund or changes the
     // original lesson/calendar occurrence. Corrections keep a local audit trail.
     static func compensation(incomeID: UUID, cents: Int, now: Date = Date(), data: inout AppData) throws {
+        var next = data
+        try changeCompensation(incomeID: incomeID, cents: cents, now: now, data: &next)
+        if let clientID = next.income.first(where: { $0.id == incomeID })?.clientID { try IncomeSettlement.applyAvailable(clientID: clientID, at: now, data: &next) }
+        _ = try BackupCodec.decode(BackupCodec.encodeCompact(next)); data = next
+    }
+    private static func changeCompensation(incomeID: UUID, cents: Int, now: Date, data: inout AppData) throws {
         guard let index = data.income.firstIndex(where: { $0.id == incomeID }) else { throw Failure.missing }
         guard (0...100_000_000).contains(cents) else { throw Failure.invalidAmount }
         guard cents >= data.income[index].paidCents else { throw Failure.belowReceived }
@@ -27,10 +33,29 @@ enum IncomeEdits {
     // Correct just the selected receipt at its actual receipt date; other
     // receipts, annual opening balances and future lessons remain untouched.
     static func receipt(paymentID: UUID, cents: Int, now: Date = Date(), data: inout AppData) throws {
+        var next = data
+        try changeReceipt(paymentID: paymentID, cents: cents, now: now, data: &next)
+        if let payment = next.payments.first(where: { $0.id == paymentID }), let clientID = next.income.first(where: { $0.id == payment.incomeID })?.clientID { try IncomeSettlement.applyAvailable(clientID: clientID, at: now, data: &next) }
+        _ = try BackupCodec.decode(BackupCodec.encodeCompact(next)); data = next
+    }
+    private static func changeReceipt(paymentID: UUID, cents: Int, now: Date, data: inout AppData) throws {
         guard let p = data.payments.firstIndex(where: { $0.id == paymentID }),
               let i = data.income.firstIndex(where: { $0.id == data.payments[p].incomeID }) else { throw Failure.missing }
         guard (1...100_000_000).contains(cents) else { throw Failure.invalidAmount }
-        let linked = data.payments.filter { $0.incomeID == data.income[i].id }.reduce(0) { $0 + $1.amountCents }
+        let payment = data.payments[p]
+        if payment.receiptKind != .compensation {
+            if payment.receiptKind == .advance {
+                let used = data.incomeAdvanceUses?.filter { $0.paymentID == payment.id }.map(\.cents).reduce(0,+) ?? 0
+                guard cents >= used else { throw Failure.belowReceived }
+            }
+            let previous = payment.amountCents
+            guard previous != cents else { return }
+            data.payments[p].amountCents = cents
+            data.incomeEdits = (data.incomeEdits ?? []) + [.init(incomeID: payment.incomeID, paymentID: paymentID, previousCents: previous, correctedCents: cents, editedAt: now)]
+            return
+        }
+        let linked = data.payments.filter { $0.incomeID == data.income[i].id && $0.receiptKind == .compensation }.reduce(0) { $0 + $1.amountCents }
+            + IncomeSettlement.applied(incomeID: data.income[i].id, data: data)
         guard linked == data.income[i].paidCents else { throw Failure.inconsistentReceipts }
         let correctedTotal = linked - data.payments[p].amountCents + cents
         guard correctedTotal <= data.income[i].amountCents else { throw Failure.belowReceived }

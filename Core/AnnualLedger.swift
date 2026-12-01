@@ -47,6 +47,9 @@ enum TutoringLedger {
         if !data.clients.contains(where: { $0.id == resolved.id }) { data.clients.append(resolved) }
         data.income.append(entry)
         if collectedCents > 0 { data.payments.append(.init(incomeID: entry.id, clientName: client.name, date: paymentDate, amountCents: collectedCents)) }
+        // Existing credit is a settlement, not another cash receipt.
+        var withCredit = data
+        if (try? IncomeSettlement.applyAvailable(clientID: resolved.id, at: paymentDate, data: &withCredit)) != nil { data = withCredit }
         record.incomeID = entry.id
         return entry.id
     }

@@ -78,6 +78,7 @@ struct IncomeView: View {
                         }
                     } label: { Label("Esporta in Excel", systemImage: "square.and.arrow.up") }.buttonStyle(PivotSecondaryButton()).disabled(store.locked)
                 }
+                NavigationLink { IncomeCategoriesView() } label: { Label("Totali, categorie e ordinamento", systemImage: "line.3.horizontal.decrease.circle") }.buttonStyle(PivotSecondaryButton()).accessibilityIdentifier("income-categories-open")
                 Button { importingHistory = true } label: { Label("Recupera dal calendario", systemImage: "calendar.badge.clock") }
                     .buttonStyle(PivotSecondaryButton()).disabled(store.locked).accessibilityIdentifier("income-history-open")
                 PivotCard(tint: PivotTheme.amber) {
@@ -139,7 +140,7 @@ struct IncomeView: View {
                                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(PivotTheme.muted)
                                     }
                                 }
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(.plain).accessibilityIdentifier("income-entry-" + entry.id.uuidString)
                         }
                     }
                 }
@@ -267,8 +268,9 @@ struct IncomeView: View {
             HStack {
                 Text("1 gennaio – 31 dicembre \(year)").font(.caption).foregroundStyle(PivotTheme.muted)
                 Spacer()
-                Text("Da incassare \(Money.display(outstanding.reduce(0) { $0 + $1.outstandingCents }))").font(.caption.weight(.semibold)).foregroundStyle(PivotTheme.amber)
+                Text("Da incassare \(Money.display(outstanding.reduce(0) { $0 + $1.outstandingCents }))").font(.caption.weight(.semibold)).foregroundStyle(PivotTheme.amber).accessibilityIdentifier("income-outstanding-total")
             }
+            Text("Anticipi disponibili \(Money.display(store.data.clients.map { IncomeSettlement.available(clientID: $0.id, data: store.data) }.reduce(0,+)))").font(.caption.weight(.semibold)).foregroundStyle(PivotTheme.blue).accessibilityIdentifier("income-advance-total")
             if let unassigned = ledger.openingCents[String(year)], unassigned > 0 {
                 Text("Incassi da attribuire · \(Money.display(unassigned))").font(.caption).foregroundStyle(PivotTheme.muted)
                     .accessibilityIdentifier("income-unassigned-opening")
@@ -474,6 +476,8 @@ struct LessonForm: View {
     @State private var date = Date()
     @State private var minutes = 60
     @State private var amount = ""
+    @State private var excessChoice: IncomeExcessChoice?
+    @State private var categoryID: String?
     @State private var alreadyPaid = false
     @State private var received = ""
     @State private var receiptDate = Date()
@@ -493,7 +497,12 @@ struct LessonForm: View {
     var hasDuration: Bool { isLesson || billingMode == .hourly }
     var calculated: Int { billingMode == .fixed ? selected?.rateCents ?? 0 : Money.lessonAmount(rateCents: selected?.rateCents ?? 0, minutes: minutes) }
     var finalAmount: Int? { amount.isEmpty ? calculated : Money.cents(from: amount) }
-    var receivedAmount: Int? { alreadyPaid ? (received.isEmpty ? finalAmount : Money.cents(from: received)) : 0 }
+    var cashDue: Int {
+        let credit = selected.map { IncomeSettlement.available(clientID: $0.id, data: store.data, at: receiptDate) } ?? 0
+        let oldDebt = store.data.income.filter { $0.clientID == clientID && $0.date <= receiptDate }.map(\.outstandingCents).reduce(0,+)
+        return max(0, (finalAmount ?? 0) - max(0, credit - oldDebt))
+    }
+    var receivedAmount: Int? { alreadyPaid ? (received.isEmpty ? cashDue : Money.cents(from: received)) : 0 }
     var body: some View {
         NavigationStack {
             PivotScreen {
@@ -504,6 +513,7 @@ struct LessonForm: View {
                         Spacer()
                         Picker("Contatto", selection: $clientID) { ForEach(store.data.clients) { Text($0.name).tag($0.id) } }.pickerStyle(.menu).labelsHidden()
                     }
+                    IncomeCategoryPicker(selection: $categoryID)
                     DatePicker(isLesson ? "Data della lezione" : "Data dell’attività", selection: $date)
                     Picker("Tipo di attività", selection: Binding(get: { activityKind }, set: { activityOverride = $0; billingOverride = nil })) {
                         ForEach(IncomeActivityKind.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -524,16 +534,17 @@ struct LessonForm: View {
                     if alreadyPaid {
                         TextField("Ricevuto in euro, lascia vuoto per il saldo", text: $received).keyboardType(.decimalPad).accessibilityIdentifier("income-manual-received")
                         DatePicker("Data incasso", selection: $receiptDate)
+                        IncomeExcessFields(received: receivedAmount ?? 0, due: cashDue, choice: $excessChoice)
                     }
-                    if (receivedAmount ?? 0) < (finalAmount ?? 0) {
-                        Text("Da incassare \(Money.display(max(0, (finalAmount ?? 0) - (receivedAmount ?? 0))))").foregroundStyle(PivotTheme.amber)
+                    if (receivedAmount ?? 0) < cashDue {
+                        Text("Da incassare \(Money.display(max(0, cashDue - (receivedAmount ?? 0))))").foregroundStyle(PivotTheme.amber)
                         PaymentTermsFields(timing: $paymentTiming, promisedDate: $promisedDate, remember: $rememberCadence, studentName: selected?.name ?? "")
                     }
                 }
                 PivotCard { TextField("Descrizione o note…", text: $notes, axis: .vertical).lineLimit(3...6) }
                 if let message { Text(message).foregroundStyle(PivotTheme.amber) }
                 Button(isLesson ? "Registra lezione" : "Registra entrata") { save() }
-                    .buttonStyle(PivotPrimaryButton()).disabled(store.locked || (finalAmount ?? 0) <= 0 || receivedAmount == nil || (receivedAmount ?? 0) > (finalAmount ?? 0) || selected == nil)
+                    .buttonStyle(PivotPrimaryButton()).disabled(store.locked || (finalAmount ?? 0) <= 0 || receivedAmount == nil || ((receivedAmount ?? 0) > cashDue && excessChoice == nil) || selected == nil)
                     .accessibilityIdentifier("income-manual-save")
             }.navigationTitle(isLesson ? "Lezione" : "Entrata")
                 .onAppear { paymentTiming = selected?.paymentCadence?.timing ?? .everyLesson; alreadyPaid = selected?.activityKind == .gift }
@@ -549,7 +560,7 @@ struct LessonForm: View {
             try ManualIncome.register(id: operationID, client: client, date: date, minutes: minutes,
                 amountCents: cents, receivedCents: paid, paymentDate: receiptDate, notes: notes,
                 timing: timing, promisedDate: timing == .chosenDate ? promisedDate : nil,
-                activity: activityKind, billing: billingMode, data: &next)
+                activity: activityKind, billing: billingMode, excess: excessChoice, categoryID: categoryID, data: &next)
             if rememberCadence && paid < cents { StudentPayments.remember(timing, for: client.id, data: &next) }
             if store.change({ $0 = next }) { dismiss() }
         } catch { message = error.localizedDescription }
@@ -560,6 +571,7 @@ struct IncomeDetailView: View {
     @EnvironmentObject var store: PivotStore
     @EnvironmentObject var agenda: AgendaService
     let entryID: UUID
+    @State private var excessChoice: IncomeExcessChoice?
     @State private var payment = ""
     @State private var paymentDate = Date()
     @State private var message: String?
@@ -600,7 +612,8 @@ struct IncomeDetailView: View {
                     PivotCard {
                         SectionHeading(title: "Registra un pagamento")
                         DatePicker("Data pagamento", selection: $paymentDate)
-                        TextField("Importo ricevuto in euro", text: $payment).keyboardType(.decimalPad).padding(12).background(PivotTheme.raised, in: RoundedRectangle(cornerRadius: 12))
+                        TextField("Importo ricevuto in euro", text: $payment).keyboardType(.decimalPad).accessibilityIdentifier("income-payment-amount").padding(12).background(PivotTheme.raised, in: RoundedRectangle(cornerRadius: 12))
+                        IncomeExcessFields(received: Money.cents(from: payment) ?? 0, due: IncomeSettlement.cashNeeded(for: entry, data: store.data, at: paymentDate), choice: $excessChoice)
                         Button("Registra importo") { collect(entry, cents: Money.cents(from: payment) ?? 0) }.buttonStyle(PivotPrimaryButton()).disabled(store.locked || (Money.cents(from: payment) ?? 0) <= 0)
                         Button("Registra il saldo completo") { collect(entry, cents: entry.outstandingCents) }.buttonStyle(PivotSecondaryButton()).disabled(store.locked)
                     }
@@ -608,11 +621,27 @@ struct IncomeDetailView: View {
                         NavigationLink("Paga più lezioni / vedi il saldo dello studente") { ClientDetailView(client: client) }.buttonStyle(PivotSecondaryButton())
                     }
                 }
+                IncomeCategoryPicker(selection: Binding(get: { entry.categoryID }, set: { value in
+                    store.change { data in
+                        if let i = data.income.firstIndex(where: { $0.id == entry.id }) { data.income[i].categoryID = value }
+                        for i in data.payments.indices where data.payments[i].incomeID == entry.id { data.payments[i].categoryID = value }
+                    }
+                }))
+                Text("Coperto con anticipi: \(Money.display(IncomeSettlement.applied(incomeID: entry.id, data: store.data)))").font(.caption).foregroundStyle(PivotTheme.blue)
+                if entry.outstandingCents == 0 {
+                    PivotCard {
+                        Text("Aggiungi mancia o anticipo").font(.headline)
+                        TextField("Euro ricevuti", text: $payment).keyboardType(.decimalPad)
+                        IncomeExcessFields(received: Money.cents(from: payment) ?? 0, due: 0, choice: $excessChoice)
+                        Button("Registra extra") { collect(entry, cents: Money.cents(from: payment) ?? 0) }.disabled(store.locked || excessChoice == nil)
+                    }
+                }
                 let payments = store.data.payments.filter { $0.incomeID == entry.id }.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
                 if !payments.isEmpty {
                     PivotCard {
                         SectionHeading(title: "Pagamenti ricevuti")
                         ForEach(payments) { p in
+                            if p.receiptKind != .compensation { Text(p.receiptKind == .tip ? "Mancia" : "Anticipo").font(.caption).foregroundStyle(p.receiptKind == .advance ? PivotTheme.blue : PivotTheme.accent) }
                             HStack { Text(p.date.map { DisplayDate.label($0, format: "d MMM yyyy") } ?? "\(p.year ?? 0) · Data incasso non nota").foregroundStyle(PivotTheme.muted); Spacer(); Text("+ \(Money.display(p.amountCents))").foregroundStyle(PivotTheme.accent) }.font(.subheadline)
                             Button("Correggi questo incasso") { editingReceipt = p }.font(.subheadline).accessibilityIdentifier("income-edit-receipt-" + p.id.uuidString).disabled(store.locked)
                             if entry.historicalSource?.receiptID == p.id, entry.historicalSource?.paymentDateAssumed == true {
@@ -637,12 +666,12 @@ struct IncomeDetailView: View {
         }
     }
     private func collect(_ entry: IncomeEntry, cents: Int) {
-        guard cents > 0 && cents <= entry.outstandingCents else { message = "Inserisci un importo positivo, non superiore al saldo mancante."; return }
-        if store.change({ data in
-            guard let index = data.income.firstIndex(where: { $0.id == entry.id }) else { return }
-            data.income[index].paidCents += cents
-            data.payments.append(.init(incomeID: entry.id, clientName: entry.clientName, date: paymentDate, amountCents: cents))
-        }) { payment = ""; message = "Pagamento registrato." }
+        guard cents > 0 else { message = "Inserisci un importo positivo."; return }
+        var next = store.data
+        do {
+            try IncomeSettlement.collect(incomeID: entry.id, cents: cents, date: paymentDate, excess: excessChoice, expectedPaidCents: entry.paidCents, data: &next)
+            if store.change({ $0 = next }) { payment = ""; excessChoice = nil; message = "Pagamento registrato." }
+        } catch { message = error.localizedDescription }
     }
 }
 

@@ -104,18 +104,25 @@ enum StudentPayments {
     }
     // A single real receipt can settle several lessons, oldest first. There is
     // no synthetic money, overpayment or implicit "paid" at a promised date.
-    @discardableResult static func collect(clientID: UUID, cents: Int, date: Date, data: inout AppData) -> Bool {
-        guard cents > 0, cents <= balance(clientID: clientID, data: data) else { return false }
-        let ids = data.income.filter { $0.clientID == clientID && $0.outstandingCents > 0 }
+    @discardableResult static func collect(clientID: UUID, cents: Int, date: Date, excess: IncomeExcessChoice? = nil, data: inout AppData) -> Bool {
+        guard cents > 0 else { return false }
+        var next = data
+        do { try IncomeSettlement.applyAvailable(clientID: clientID, at: date, data: &next) } catch { return false }
+        guard excess != nil || cents <= balance(clientID: clientID, data: next) else { return false }
+        let ids = next.income.filter { $0.clientID == clientID && $0.outstandingCents > 0 }
             .sorted { $0.date == $1.date ? $0.id.uuidString < $1.id.uuidString : $0.date < $1.date }.map(\.id)
         var remaining = cents
         for id in ids {
-            guard remaining > 0, let index = data.income.firstIndex(where: { $0.id == id }) else { break }
-            let paid = min(remaining, data.income[index].outstandingCents)
-            data.income[index].paidCents += paid; remaining -= paid
-            data.payments.append(.init(incomeID: id, clientName: data.income[index].clientName, date: date, amountCents: paid))
+            guard remaining > 0, let entry = next.income.first(where: { $0.id == id }) else { break }
+            let paid = min(remaining, entry.outstandingCents)
+            do { try IncomeSettlement.collect(incomeID: id, cents: paid, date: date, data: &next) } catch { return false }
+            remaining -= paid
         }
-        return remaining == 0
+        if remaining > 0 {
+            guard let target = next.income.filter({ $0.clientID == clientID }).sorted(by: { $0.date < $1.date }).last else { return false }
+            do { try IncomeSettlement.collect(incomeID: target.id, cents: remaining, date: date, excess: excess, data: &next) } catch { return false }
+        }
+        data = next; return true
     }
     static func remember(_ timing: PaymentTiming, for clientID: UUID, data: inout AppData) {
         guard let cadence = timing.cadence, let index = data.clients.firstIndex(where: { $0.id == clientID }) else { return }

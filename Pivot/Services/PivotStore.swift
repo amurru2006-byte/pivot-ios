@@ -94,6 +94,8 @@ final class PivotStore: ObservableObject {
            let value = ProcessInfo.processInfo.environment["PIVOT_QA_FINANCE_ID"], let id = UUID(uuidString: value) { storageName = "PivotFinanceQA-" + id.uuidString }
         if ProcessInfo.processInfo.arguments.contains("--interaction-test"), ProcessInfo.processInfo.arguments.contains("--rest-alarm-test"),
            let id = UUID(uuidString: ProcessInfo.processInfo.environment["PIVOT_QA_REST_ID"] ?? "") { storageName = "PivotRestAlarmQA-" + id.uuidString }
+        if ProcessInfo.processInfo.arguments.contains("--interaction-test"), ProcessInfo.processInfo.arguments.contains("--effort-income-test"),
+           let id = UUID(uuidString: ProcessInfo.processInfo.environment["PIVOT_QA_EFFORT_ID"] ?? "") { storageName = "PivotEffortIncomeQA-" + id.uuidString }
         if HealthService.isHealthInteractionFixtureEnabled {
             let id = UUID(uuidString: ProcessInfo.processInfo.environment["PIVOT_QA_HEALTH_ID"] ?? "") ?? UUID()
             storageName = "PivotHealthQA-" + id.uuidString
@@ -123,6 +125,17 @@ final class PivotStore: ObservableObject {
             diagnostics.record("Caricamento storico", seconds: ProcessInfo.processInfo.systemUptime - started)
             if !locked { applyInitialSettings() }
             #if DEBUG && targetEnvironment(simulator)
+            if !locked, ProcessInfo.processInfo.arguments.contains("--interaction-test"), ProcessInfo.processInfo.arguments.contains("--effort-income-test"),
+               UUID(uuidString: ProcessInfo.processInfo.environment["PIVOT_QA_EFFORT_ID"] ?? "") != nil, data.clients.isEmpty {
+                change { data in
+                    let client = Client(id: UUID(uuidString: "88888888-8888-4888-8888-888888888881")!, name: "Cliente Anticipi QA", rateCents: 1500)
+                    data.clients = [client]
+                    data.income = [IncomeEntry(id: UUID(uuidString: "88888888-8888-4888-8888-888888888882")!, clientID: client.id, clientName: client.name, date: Date().addingTimeInterval(-100), minutes: 60, amountCents: 1500)]
+                    if ProcessInfo.processInfo.arguments.contains("--tip-debt-test") {
+                        data.income.append(IncomeEntry(clientID: client.id, clientName: client.name, date: Date().addingTimeInterval(-86400), minutes: 60, amountCents: 1500))
+                    }
+                }
+            }
             if !locked, HealthService.isHealthInteractionFixtureEnabled {
                 change { $0.settings.healthEnabled = true }
             }

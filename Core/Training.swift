@@ -141,6 +141,7 @@ struct TrainingSet: Codable, Identifiable, Equatable {
     var rightSeconds: Int? = nil
     var restSeconds: Int? = nil
     var actualRestSeconds: Int? = nil
+    var effortTiming: TrainingEffortSample? = nil
     var completedAt: Date? = nil
     // nil identifies backups and sessions created before 0.7.5. New sets added
     // during a workout are marked so only they can be removed with a swipe.
@@ -288,6 +289,7 @@ struct TrainingSession: Codable, Identifiable, Equatable {
     var updatedAt = Date()
     var dayID: String? = nil
     var rest: TrainingRest? = nil
+    var effortWindow: TrainingEffortWindow? = nil
     // Snapshot of declared context at creation; never inferred retroactively.
     var phase: TrainingPhase? = nil
     var durationExcluded: Bool? = nil
@@ -374,6 +376,9 @@ struct TrainingLibrary: Codable {
                       rest.remainingWhenPaused.map({ (0...3600).contains($0) }) ?? true,
                       session.exercises.contains(where: { $0.id == rest.exerciseID && $0.sets.contains { $0.id == rest.setID } }) else { throw TrainingError.invalidPlan }
             }
+            if let timing = session.effortWindow {
+                guard timing.isValid, session.exercises.contains(where: { $0.sets.contains { $0.id == timing.targetSetID } }) else { throw TrainingError.invalidPlan }
+            }
             for log in session.exercises {
                 if let prescribed = log.exercise.prescribedSets {
                     let captured = log.sets.compactMap(\.prescription)
@@ -396,6 +401,7 @@ struct TrainingLibrary: Codable {
                           && ([set.durationSeconds, set.leftSeconds, set.rightSeconds].allSatisfy { $0.map { (0...86400).contains($0) } ?? true })
                           && (set.restSeconds.map { (0...3600).contains($0) } ?? true)
                           && (set.actualRestSeconds.map { $0 >= 0 } ?? true)
+                          && (set.effortTiming.map { $0.isValid && set.done } ?? true)
                           && (set.note?.count ?? 0) <= TrainingSetEntry.noteLimit
                           && TrainingSetV2Validation.valid(set, exercise: log.exercise)
                           && !(set.done && set.skipped == true)
@@ -452,7 +458,7 @@ enum TrainingExport {
                 if let outcome = set.attemptOutcome { rows.append("Esito tentativo: " + outcome.rawValue) }
                 let group = set.resolvedKind == .superset && !(set.supersetGroup ?? "").isEmpty ? " \(set.supersetGroup!)" : ""
                 let failure = set.reachesFailure ? " · cedimento" : ""
-                rows.append("Serie \(set.number) · \(set.resolvedKind.label)\(group): \(TrainingReports.performance(set, exercise: log.exercise)) · \(set.done ? "fatta" : "non fatta")\(failure) · recupero \(set.restSeconds ?? log.exercise.restSeconds) s")
+                rows.append("Serie \(set.number) · \(set.resolvedKind.label)\(group): \(TrainingReports.performance(set, exercise: log.exercise)) · \(set.done ? "fatta" : "non fatta")\(failure) · recupero \(set.restSeconds ?? log.exercise.restSeconds) s" + (set.effortTiming.map { " · ritardo stimato +" + TrainingEffortTiming.clock($0.lateSeconds) } ?? ""))
             }
             if !log.notes.isEmpty { rows.append("Note: \(log.notes)") }
             if let tip = library.tips[log.id], !tip.isEmpty { rows.append("Promemoria tecnici: \(tip)") }

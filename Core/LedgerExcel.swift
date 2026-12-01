@@ -19,12 +19,13 @@ enum LedgerExcel {
             [.text("Creato il"), .text(PivotDate.key(Date()))],
             [.text("Importante"), .text("Il saldo iniziale è un aggregato senza dettaglio dei singoli pagamenti. Questo registro personale non sostituisce ricevute, fatture o dichiarazione fiscale.")],
             [.text("Fiscalità"), .text(AnnualLedger.fiscalExplanation)],
-            [.text("Fonte INPS"), .text(AnnualLedger.sourceURL)]
+            [.text("Fonte INPS"), .text(AnnualLedger.sourceURL)],
+            [.text("Anticipi disponibili, saldo attuale"), .money(data.clients.map { IncomeSettlement.available(clientID: $0.id, data: data) }.reduce(0,+))]
         ]
-        var receipts: [[Cell]] = [[.text("ID pagamento"), .text("Data incasso"), .text("Contatto"), .text("ID attività"), .text("Incasso EUR"), .text("Anno incasso"), .text("Disponibile nel budget")]]
-        receipts += payments.map { [.text($0.id.uuidString), .text($0.date.map(PivotDate.key) ?? "Data non nota"), .text($0.clientName), .text($0.incomeID.uuidString), .money($0.amountCents), .number($0.year ?? year), .text($0.excludedFromBudget == true ? "No, ricostruzione storica" : "Sì")] }
-        var rows: [[Cell]] = [[.text("ID attività"), .text("Data attività"), .text("Contatto"), .text("Minuti"), .text("Importo EUR"), .text("Pagato totale EUR"), .text("Da incassare EUR"), .text("Evento calendario"), .text("Note")]]
-        rows += lessons.map { [.text($0.id.uuidString), .text(PivotDate.key($0.date)), .text($0.clientName), $0.hasDuration ? .number($0.minutes) : .text("Non applicabile"), .money($0.amountCents), .money($0.paidCents), .money($0.outstandingCents), .text($0.calendarEventID ?? ""), .text($0.notes)] }
+        var receipts: [[Cell]] = [[.text("ID pagamento"), .text("Data incasso"), .text("Contatto"), .text("ID attività"), .text("Incasso EUR"), .text("Anno incasso"), .text("Disponibile nel budget"), .text("Tipo incasso"), .text("Categoria")]]
+        receipts += payments.map { payment in [.text(payment.id.uuidString), .text(payment.date.map(PivotDate.key) ?? "Data non nota"), .text(payment.clientName), .text(payment.incomeID.uuidString), .money(payment.amountCents), .number(payment.year ?? year), .text(payment.excludedFromBudget == true ? "No, ricostruzione storica" : "Sì"), .text(payment.receiptKind == .tip ? "Mancia" : payment.receiptKind == .advance ? "Anticipo" : "Compenso"), .text(IncomeCategories.all(data).first { c in c.id == IncomeCategories.key(payment, data: data) }?.name ?? "")] }
+        var rows: [[Cell]] = [[.text("ID attività"), .text("Data attività"), .text("Contatto"), .text("Minuti"), .text("Importo EUR"), .text("Pagato totale EUR"), .text("Da incassare EUR"), .text("Evento calendario"), .text("Note"), .text("Coperto con anticipi EUR"), .text("Categoria")]]
+        rows += lessons.map { entry in [.text(entry.id.uuidString), .text(PivotDate.key(entry.date)), .text(entry.clientName), entry.hasDuration ? .number(entry.minutes) : .text("Non applicabile"), .money(entry.amountCents), .money(entry.paidCents), .money(entry.outstandingCents), .text(entry.calendarEventID ?? ""), .text(entry.notes), .money(IncomeSettlement.applied(incomeID: entry.id, data: data)), .text(IncomeCategories.all(data).first { c in c.id == IncomeCategories.key(entry) }?.name ?? "")] }
         let ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
         let rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
         let parts: [(String, String)] = [

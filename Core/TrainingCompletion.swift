@@ -5,7 +5,7 @@ import Foundation
 enum TrainingCompletion {
     enum Outcome: Equatable { case performed, skipped, reopened, invalid }
     @discardableResult
-    static func toggle(in session: inout TrainingSession, exerciseIndex: Int, setIndex: Int, now: Date = Date()) -> Outcome {
+    static func toggle(in session: inout TrainingSession, exerciseIndex: Int, setIndex: Int, now: Date = Date(), timingLibrary: TrainingLibrary? = nil) -> Outcome {
         guard session.exercises.indices.contains(exerciseIndex),
               session.exercises[exerciseIndex].sets.indices.contains(setIndex),
               session.exercises[exerciseIndex].skipped != true else { return .invalid }
@@ -14,6 +14,7 @@ enum TrainingCompletion {
         let result: Outcome
         if set.isResolved {
             set.done = false; set.skipped = nil; set.completedAt = nil
+            set.effortTiming = nil; session.effortWindow = nil
             if TrainingSequence.members(of: set, in: session.exercises[exerciseIndex]).contains(where: { $0.id == session.rest?.setID }) { session.rest = nil }
             result = .reopened
         } else if set.explicitlySkippedHold(exercise) {
@@ -36,6 +37,7 @@ enum TrainingCompletion {
             result = .skipped
         } else if set.canComplete(exercise) {
             guard TrainingSequence.canPerform(set, in: session.exercises[exerciseIndex]) else { return .invalid }
+            set.effortTiming = TrainingEffortTiming.completed(setID: set.id, session: session, now: now)
             finishRest(in: &session, now: now)
             set.done = true; set.skipped = nil; set.completedAt = now
             let log = session.exercises[exerciseIndex]
@@ -45,6 +47,7 @@ enum TrainingCompletion {
             result = .performed
         } else { return .invalid }
         session.exercises[exerciseIndex].sets[setIndex] = set
+        if result == .performed || result == .skipped { TrainingEffortTiming.prepare(in: &session, library: timingLibrary, now: now) }
         return result
     }
     static func finishRest(in session: inout TrainingSession, now: Date = Date()) {

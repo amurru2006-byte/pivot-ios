@@ -11,7 +11,10 @@
     "OnlineCoachInteractionTests/testSwitchingToLocalCancelsPreflightWithoutSendingOrLosingComposer",
     "SavingsInteractionTests",
     "SavingsEvidenceInteractionTests",
-    "PivotInteractionTests/testIncomeSummarySwipesToChart"
+    "PivotInteractionTests/testIncomeSummarySwipesToChart",
+    "RecoveryIncomeInteractionTests/testAdvanceThenReducedCashSettlesNextLessonAndSurvivesRelaunch",
+    "RecoveryIncomeInteractionTests/testTipAddsCashWithoutPayingTheOlderLesson",
+    "RecoveryIncomeInteractionTests/testCustomCategoryAndSortSelectionPersistWithoutRenamingContacts"
   ],
   "workout": [
     "WorkoutRestAudioInteractionTests",
@@ -35,7 +38,8 @@
     "PivotInteractionTests/testAlarmProbeIsExplicitAndDoesNotStartOnOpening",
     "PivotInteractionTests/testWorkoutVoiceGuideDoesNotCompleteTheSet",
     "PivotInteractionTests/testCameraSetupKeepsTheSeriesUnchangedAndWaitsForExplicitStart",
-    "TrainingProgramInteractionTests"
+    "TrainingProgramInteractionTests",
+    "RecoveryIncomeInteractionTests/testSharedWidgetViewTransitionsAtZeroAndOnlyCountsDelayAfterAllowance"
   ],
   "profile": [
     "HealthRefreshInteractionTests",
