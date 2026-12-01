@@ -14,11 +14,17 @@ struct WorkoutWidgetPreview: View {
         if ProcessInfo.processInfo.arguments.contains("--effort-preview-test") {
             VStack {
                 WorkoutLiveView(sessionID: "timing-preview", state: timingState)
+                    .accessibilityElement(children: .contain).accessibilityIdentifier("effort-preview-card")
                 Text("Anteprima sintetica: non è il blocco schermo di iOS.").font(.caption)
             }.padding()
         } else { normalPreview }
     }
     private var timingState: WorkoutAttributes.ContentState {
+        if ProcessInfo.processInfo.arguments.contains("--effort-preview-hold") {
+            var value = state("Copenhagen Plank", iso: true, sides: true, weighted: true)
+            value.lateAt = timingStart.addingTimeInterval(-1)
+            return value
+        }
         var value = state("Bench Press Timing QA")
         value.deadline = timingStart.addingTimeInterval(15)
         value.lateAt = timingStart.addingTimeInterval(20)

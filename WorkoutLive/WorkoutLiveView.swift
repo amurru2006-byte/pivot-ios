@@ -7,9 +7,12 @@ struct WorkoutLiveView: View {
     let sessionID: String
     let state: WorkoutAttributes.ContentState
     var isStale: Bool = false
-    private var resting: Bool { state.pausedSeconds != nil || (state.deadline.map { $0 > Date() && !isStale } ?? false) }
     var body: some View {
-        TimelineView(.explicit([Date(), state.deadline, state.lateAt].compactMap { $0 }.sorted())) { clock in
+        // Keep evaluating phase boundaries after the finite transition dates.
+        // A rounded/deferred last explicit tick must not freeze the pre-delay
+        // branch. The system still controls Live Activity rendering cadence;
+        // native timer text counts seconds without application background work.
+        TimelineView(.periodic(from: Date(timeIntervalSince1970: 0), by: 1)) { clock in
             content(at: clock.date)
         }
     }
@@ -24,6 +27,20 @@ struct WorkoutLiveView: View {
                         .font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
                 }
                 Spacer(minLength: 0)
+                if !resting && !state.isDone, let late = state.lateAt, now >= late {
+                    // Keep the new clock inside the existing 44pt header. A
+                    // separate row would exceed the Lock Screen height for
+                    // weighted bilateral holds; all controls stay 44pt.
+                    VStack(spacing: 2) {
+                        Text("Ritardo stimato").font(.system(size: 9, weight: .semibold))
+                        HStack(spacing: 2) {
+                            Text("+")
+                            Text(timerInterval: late...late.addingTimeInterval(172800), countsDown: false, showsHours: false)
+                                .monospacedDigit().frame(width: 65)
+                        }.font(.system(size: 13, weight: .bold))
+                    }.frame(width: 78).foregroundStyle(.red)
+                        .accessibilityElement(children: .combine).accessibilityIdentifier("live-effort-delay")
+                }
                 if !resting && !state.isDone { action("checkmark", label: "Conferma serie", value: "done") }
             }.frame(minHeight: 44)
             if resting {
@@ -53,12 +70,6 @@ struct WorkoutLiveView: View {
                     }
                 }
             } else if !state.isDone {
-                if let late = state.lateAt, now >= late {
-                    HStack {
-                        Text("Ritardo stimato +")
-                        Text(timerInterval: late...late.addingTimeInterval(172800), countsDown: false, showsHours: false).monospacedDigit()
-                    }.font(.caption.bold()).foregroundStyle(.red).accessibilityIdentifier("live-effort-delay")
-                }
                 HStack(spacing: 8) {
                     // Bilateral holds: adjust the two sides. Optional weight
                     // stays readable below and can be edited in the app.

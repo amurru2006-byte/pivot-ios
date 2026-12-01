@@ -10,7 +10,7 @@ struct IncomeExcessFields: View {
             Picker("Come registrarla", selection: $choice) {
                 Text("Scegli mancia o anticipo").tag(nil as IncomeExcessChoice?)
                 ForEach(IncomeExcessChoice.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
-            }.accessibilityIdentifier("income-excess-choice")
+            }.pickerStyle(.menu).accessibilityIdentifier("income-excess-choice")
             Text(choice == .tip ? "La mancia è extra e non salda altri arretrati." : "L’anticipo compensa il dovuto dello stesso cliente. Non verrà contato due volte.")
                 .font(.caption).foregroundStyle(PivotTheme.muted)
         }
@@ -48,7 +48,7 @@ struct IncomeCategoriesView: View {
                 if period == "month" { Picker("Mese", selection: $month) { ForEach(1...12, id: \.self) { Text(String($0)).tag($0) } } }
                 Picker("Ordina per", selection: Binding(get: { preferences.sort }, set: { value in change { $0.sort = value } })) {
                     ForEach(IncomeCategorySort.allCases, id: \.self) { Text($0.label).tag($0) }
-                }.accessibilityIdentifier("income-category-sort")
+                }.pickerStyle(.menu).accessibilityIdentifier("income-category-sort")
                 if preferences.sort != .custom { Toggle("Decrescente", isOn: Binding(get: { preferences.descending }, set: { value in change { $0.descending = value } })) }
                 Text("L’ordine personalizzato resta salvato quando scegli un altro ordinamento.").font(.caption)
             }
@@ -82,6 +82,8 @@ struct IncomeCategoriesView: View {
                 }.disabled(store.locked || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }.navigationTitle("Categorie e guadagni")
+            .scrollDismissesKeyboard(.interactively)
+            .pivotKeyboardToolbar()
             .toolbar { if preferences.sort == .custom { EditButton() } }
             .disabled(store.locked)
             .alert("Rinomina categoria", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {

@@ -6,8 +6,10 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: pivot-recovery-income-${{ github.ref }}
-  cancel-in-progress: true
+  # Different source revisions must not cancel an older simulator's cleanup.
+  # Every revision still runs the complete nine-gate release verification.
+  group: pivot-recovery-income-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 jobs:
   core:
     runs-on: macos-15-intel
