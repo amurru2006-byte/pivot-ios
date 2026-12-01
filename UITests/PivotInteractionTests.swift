@@ -869,6 +869,8 @@ final class PivotInteractionTests: XCTestCase {
         XCTAssertTrue(input.isHittable)
         let text = "Preferisco studiare con esercizi brevi: prova persistenza Coach."
         input.tap(); input.typeText(text)
+        let typed = expectation(for: NSPredicate(format: "value == %@", text), evaluatedWith: input)
+        wait(for: [typed], timeout: 8)
         XCTAssertEqual(input.value as? String, text)
         let done = app.buttons["Fine"]
         if done.waitForExistence(timeout: 3) { done.tap() }

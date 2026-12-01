@@ -9,7 +9,7 @@ final class SavingsEvidenceInteractionTests: XCTestCase {
         let control = app.switches[id]
         scrollControlIntoView(control, in: app)
         XCTAssertEqual(control.value as? String, "0")
-        tapVisibleSwitchOnce(control, to: true, in: app)
+        tapVisibleSwitchOnce(control, to: true, in: app, touchCurrentKnob: true)
     }
     private func open(seeded: Bool) -> XCUIApplication {
         continueAfterFailure = false
