@@ -69,18 +69,20 @@ jobs:
     # Finish the two short native gates before requesting the long UI runners.
     # This bounds simultaneous ARM demand to two without dropping any gate.
     needs: [core, document-native, eventkit-roundtrip]
-    # Standard free Apple Silicon macOS 26 image; retain the required iOS 26+ floor.
-    # macOS 15 ARM jobs were cancelled by GitHub before tests due to runner capacity.
-    # Intel simulator discovery / AX startup failed before executing tests.
-    # Preserve every shard, exact-once gate and existing test timeout.
-    runs-on: macos-26
+    # Profile never acquired a macOS 26 runner in five attempts (zero steps).
+    # Use the standard macOS 15 Apple Silicon image for that shard only;
+    # its published inventory includes Xcode 26.3 and iOS 26.2 simulators.
+    # select_simulator.py still requires a real available iPhone on iOS 26+.
+    # Keep every case, exact-once gate and timeout; no larger/paid runner.
+    runs-on: ${{ matrix.shard == 'profile' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 180
     strategy:
       fail-fast: false
       # Limit UI runner fan-out; every shard, assertion and timeout is unchanged.
       max-parallel: 2
       matrix:
-        shard: [finance, workout, profile, pairing]
+        # Schedule the previously unexecuted shard before the long macOS 26 jobs.
+        shard: [profile, finance, workout, pairing]
     steps:
       - uses: actions/checkout@v4
       - name: Prepara Xcode, progetto e unica macro approvata
