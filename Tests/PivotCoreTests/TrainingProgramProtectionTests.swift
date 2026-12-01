@@ -85,7 +85,7 @@ final class TrainingProgramProtectionTests: XCTestCase {
         var lib = try library(); let old = legacy()
         try TrainingPlanSelection.install(old, activate: false, library: &lib)
         try TrainingProgramEdits.selectWeek(planID: lib.activePlanID!, weekID: "w3", library: &lib)
-        var data = AppData.empty; data.training = lib
+        var data = AppData(); data.training = lib
         let restored = try BackupCodec.decode(BackupCodec.encode(data))
         XCTAssertEqual(restored.training?.activePlanID, lib.activePlanID)
         XCTAssertEqual(restored.training?.activePlan?.selectedWeekID, "w3")
