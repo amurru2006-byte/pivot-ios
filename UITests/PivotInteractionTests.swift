@@ -742,6 +742,9 @@ final class PivotInteractionTests: XCTestCase {
         let received = app.switches["Ho già ricevuto un pagamento"]
         for _ in 0..<5 { if received.isHittable { break }; app.swipeUp() }
         XCTAssertTrue(received.isHittable); received.tap()
+        let arrears = app.switches["lesson-include-arrears"]
+        scrollControlIntoView(arrears, in: app)
+        tapVisibleSwitchOnce(arrears, to: true, in: app, touchCurrentKnob: true)
         let receipt = app.textFields["lesson-received-amount"]
         for _ in 0..<5 { if receipt.isHittable { break }; app.swipeUp() }
         XCTAssertTrue(receipt.isHittable); receipt.tap(); receipt.typeText("36"); app.buttons["Fine"].tap()

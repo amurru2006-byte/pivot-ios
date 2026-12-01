@@ -57,7 +57,12 @@ struct EventDetailView: View {
         _rule = State(initialValue: rule)
     }
     private var screenContent: some View {
+        ScrollViewReader { proxy in
         PivotScreen {
+            if let message {
+                Label(message, systemImage: "info.circle").font(.subheadline)
+                    .foregroundStyle(PivotTheme.amber).id("activity-message")
+            }
             hero
             #if DEBUG && targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("--interaction-test"), ProcessInfo.processInfo.arguments.contains("--actual-time-sync-test") {
@@ -104,7 +109,6 @@ struct EventDetailView: View {
             PivotCard {
                 DisclosureGroup { rules.padding(.top, 12) } label: { Label("Regole e tragitto", systemImage: "arrow.triangle.branch").font(.subheadline.weight(.semibold)) }
             }
-            if let message { Label(message, systemImage: "info.circle").font(.subheadline).foregroundStyle(PivotTheme.amber) }
             Button { Task { await finishEditing() } } label: { Label("Salva attività", systemImage: "checkmark.circle.fill") }.buttonStyle(PivotPrimaryButton()).disabled(store.locked || syncingCalendar)
             if rule.flexibility != .fixed && !event.isAllDay {
                 Button { findRecovery() } label: { Label("Trova uno spazio per recuperare", systemImage: "arrow.triangle.2.circlepath") }.buttonStyle(PivotSecondaryButton()).disabled(store.locked)
@@ -118,6 +122,9 @@ struct EventDetailView: View {
                         .font(.caption).foregroundStyle(PivotTheme.muted)
                 }
             }
+        }.onChange(of: message) { _, value in
+            if value != nil { withAnimation { proxy.scrollTo("activity-message", anchor: .top) } }
+        }
         }
     }
     var body: some View {
@@ -432,6 +439,7 @@ struct EventDetailView: View {
                 Toggle("Ho già ricevuto un pagamento", isOn: $received)
                 if received {
                     Toggle("Questo pagamento comprende anche gli arretrati", isOn: $includeArrears)
+                        .accessibilityIdentifier("lesson-include-arrears")
                     TextField("Euro ricevuti oggi (anche lezioni precedenti)", text: $receivedAmount).keyboardType(.decimalPad).accessibilityIdentifier("lesson-received-amount")
                     DatePicker("Data incasso", selection: $receiptDate)
                     IncomeExcessFields(received: Money.cents(from: receivedAmount) ?? 0,
