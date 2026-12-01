@@ -40,14 +40,24 @@ enum TrainingEffortTiming {
         var effort = 0.0
         for set in sets {
             if exercise.usesDuration {
-                effort += Double(exercise.separateSides == true ? (set.leftSeconds ?? set.durationSeconds ?? 30) + (set.rightSeconds ?? set.durationSeconds ?? 30) + 10 : set.durationSeconds ?? set.prescription?.targetDurationSeconds ?? 30)
+                if exercise.separateSides == true {
+                    let left: Int = set.leftSeconds ?? set.durationSeconds ?? 30
+                    let right: Int = set.rightSeconds ?? set.durationSeconds ?? 30
+                    effort += Double(left + right + 10)
+                } else {
+                    let duration: Int = set.durationSeconds ?? set.prescription?.targetDurationSeconds ?? 30
+                    effort += Double(duration)
+                }
             } else {
                 var reps = Self.reps(set, exercise: exercise)
                 if exercise.separateSides == true && set.prescription?.side == nil { reps = (set.leftReps ?? reps) + (set.rightReps ?? reps) }
                 let tempo = set.prescription?.tempo ?? exercise.tempo
-                let seconds = (tempo?.eccentricSeconds ?? 2) + (tempo?.pauseBottomSeconds ?? 0)
-                    + (tempo?.concentricSeconds ?? 1.5) + (tempo?.pauseTopSeconds ?? 0)
-                    + (set.prescription?.movementPauseSeconds ?? exercise.movementPauseSeconds ?? 0)
+                var seconds: Double = tempo?.eccentricSeconds ?? 2.0
+                seconds += tempo?.pauseBottomSeconds ?? 0.0
+                seconds += tempo?.concentricSeconds ?? 1.5
+                seconds += tempo?.pauseTopSeconds ?? 0.0
+                let movementPause: Double = set.prescription?.movementPauseSeconds ?? exercise.movementPauseSeconds ?? 0.0
+                seconds += movementPause
                 effort += Double(max(1, reps)) * max(1, seconds)
             }
             if set.prescription?.loadChangeBefore == true { effort += 15 }
