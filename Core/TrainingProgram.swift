@@ -254,8 +254,16 @@ enum TrainingProgramEdits {
               program.trainingMaxRevisions == expected.trainingMaxRevisions,
               program.weeks.map(\.id) == expected.weeks.map(\.id),
               zip(program.weeks, expected.weeks).allSatisfy({ new, old in new.trainingMaxes == old.trainingMaxes }) else { throw TrainingError.invalidPlan }
-        let started = Set(library.sessions.filter { $0.planID == planID }.compactMap(\.programWeekID))
-        guard zip(program.weeks, expected.weeks).allSatisfy({ new, old in !started.contains(new.id) || new == old }) else { throw TrainingError.invalidPlan }
+        // A saved session protects only its own day, including an inherited phase.
+        // Recheck live sessions here as well as in the editor: a day may have
+        // started while an older editor remained open.
+        for (new, old) in zip(program.weeks, expected.weeks) {
+            let protected = TrainingProgramProtection.dayIDs(planID: planID, week: old, library: library)
+            for day in old.days where protected.contains(day.id) {
+                guard let replacement = new.days.first(where: { $0.id == day.id }), replacement == day,
+                      (replacement.phase ?? new.phase) == (day.phase ?? old.phase) else { throw TrainingError.invalidPlan }
+            }
+        }
         try program.validate()
         var copy = library
         copy.plans[i].revisions = (copy.plans[i].revisions ?? []) + [
@@ -341,7 +349,11 @@ enum TrainingProgramSession {
         return TrainingSession(planID: plan.id, dayName: day.name, calendarEventID: eventID, start: now, exercises: logs,
                                dayID: day.id, phase: day.phase ?? week.phase, programID: program.id,
                                programWeekID: week.id, programWeekNumber: week.weekNumber, trainingMaxSnapshot: maxes,
-                               loadIncrementKg: increment, programName: program.name)
+                               loadIncrementKg: increment, programName: program.name,
+                               prescriptionSnapshot: .init(planID: plan.id, planName: program.name, day: day,
+                                   capturedAt: now, phase: day.phase ?? week.phase, programID: program.id,
+                                   weekID: week.id, weekNumber: week.weekNumber, weekName: week.name,
+                                   weekNotes: week.notes, trainingMaxes: maxes, loadIncrementKg: increment))
     }
 }
 

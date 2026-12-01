@@ -1,5 +1,49 @@
 import SwiftUI
 
+struct TrainingProgramSelector: View {
+    @EnvironmentObject private var store: PivotStore
+    @State private var activating = false
+    @State private var message: String?
+    private var library: TrainingLibrary { store.data.training ?? .init() }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            plans(title: "PROGRAMMI MULTI-SETTIMANA / V2", values: library.plans.filter { $0.program != nil })
+            plans(title: "SCHEDE LEGACY / V1", values: library.plans.filter { $0.program == nil })
+            if let message { Text(message).foregroundStyle(PivotTheme.amber) }
+        }.disabled(activating || store.locked || store.isRestoring)
+    }
+    private func plans(title: String, values: [TrainingPlan]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !values.isEmpty { Text(title).font(.caption.bold()).foregroundStyle(PivotTheme.muted) }
+            ForEach(values) { plan in
+                PivotCard {
+                    Text((library.activePlanID == plan.id ? "Attivo: " : "") + (plan.program?.name ?? plan.payload.name)).font(.headline)
+                    Text(library.activePlanID == plan.id ? "ATTIVO" : "IMPORTATO · NON ATTIVO")
+                        .foregroundStyle(library.activePlanID == plan.id ? PivotTheme.accent : PivotTheme.amber)
+                        .accessibilityIdentifier("program-state-\(plan.id)")
+                    if let program = plan.program,
+                       let week = program.weeks.first(where: { $0.id == plan.selectedWeekID }) {
+                        Text("W\(week.weekNumber) / \(program.weeks.count) · \(week.phase.label)").font(.caption)
+                    }
+                    if library.activePlanID != plan.id {
+                        Text("Le nuove sessioni useranno questo programma solo dopo l’attivazione. Lo storico e le sedute in corso restano intatti.").font(.caption)
+                        Button(plan.program == nil ? "Usa questa scheda" : "Usa questo programma") {
+                            activating = true
+                            Task { @MainActor in
+                                defer { activating = false }
+                                do {
+                                    try await store.activateTrainingPlan(plan.id)
+                                    message = "Programma attivo salvato: " + (plan.program?.name ?? plan.payload.name)
+                                } catch { message = "Attivazione su disco non confermata: controlla lo stato di salvataggio prima di chiudere Pivot." }
+                            }
+                        }.buttonStyle(PivotSecondaryButton()).accessibilityIdentifier("activate-program-\(plan.id)")
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct TrainingIdentityImportReview: View {
     @EnvironmentObject private var store: PivotStore
     let source: TrainingPlan
@@ -21,6 +65,7 @@ struct TrainingIdentityImportReview: View {
                 if let original = source.program {
                     Section("Programma") {
                         Text(original.name).font(.headline)
+                        Text("L’importazione salva il programma. Per attivarlo premi poi Usa questo programma in Palestra; le sessioni precedenti restano intatte.").font(.caption)
                         Text("\(original.weeks.count) settimane · \(original.weeks.reduce(0) { $0 + $1.days.count }) sedute")
                         ForEach(original.trainingMaxes.keys.sorted(), id: \.self) { key in
                             Text("TM iniziale \(key): \(original.trainingMaxes[key]!.formatted()) kg")
@@ -65,7 +110,7 @@ struct TrainingIdentityImportReview: View {
             var plan = source; plan.program = shown
             guard let week = shown.weeks.first(where: { $0.id == plan.selectedWeekID }) else { throw TrainingError.invalidPlan }
             plan.payload = shown.projection(week)
-            try store.installTrainingPlan(plan); finished()
+            try store.installTrainingPlan(plan, activate: false); finished()
         } catch { message = "Nessun import eseguito: " + error.localizedDescription }
     }
 }
@@ -138,6 +183,9 @@ struct TrainingProgramPanel: View {
         if let program = plan.program {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Programma · \(program.weeks.count) settimane").font(.headline)
+                if let week = program.weeks.first(where: { $0.id == plan.selectedWeekID }) {
+                    Text("Settimana corrente: W\(week.weekNumber) / \(program.weeks.count)").accessibilityIdentifier("active-program-week")
+                }
                 DecimalField(title: "Passo di carico percentuali", unit: "kg", value: Binding(get: { store.data.training?.loadIncrementKg ?? 2.5 }, set: { value in
                     guard let value, TrainingLoad.rounded(0, increment: value) != nil else { return }
                     _ = store.change { data in
@@ -253,8 +301,9 @@ struct TrainingProgramEditor: View {
     @State private var message: String?
     init(plan: TrainingPlan, original: TrainingProgram) {
         self.plan = plan; self.original = original; _program = State(initialValue: original)
+        _weekIndex = State(initialValue: original.weeks.firstIndex(where: { $0.id == plan.selectedWeekID }) ?? 0)
     }
-    private var started: Set<String> { Set((store.data.training?.sessions ?? []).filter { $0.planID == plan.id }.compactMap(\.programWeekID)) }
+    private var library: TrainingLibrary { store.data.training ?? .init() }
     private var knownExercises: [TrainingExercise] {
         var seen = Set<String>()
         return (program.weeks + original.weeks).flatMap(\.days).flatMap(\.exercises).filter { seen.insert($0.id).inserted }
@@ -262,14 +311,14 @@ struct TrainingProgramEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Nome programma", text: $program.name)
+                TextField("Nome programma", text: $program.name).accessibilityIdentifier("program-editor-name")
                 Text("Identità dei movimenti e versioni restano stabili. I Training Max si modificano nei checkpoint, con conferma.").font(.caption)
                 Picker("Settimana da modificare", selection: $weekIndex) {
                     ForEach(program.weeks.indices, id: \.self) { index in Text("W\(program.weeks[index].weekNumber)").tag(index) }
                 }
-                if started.contains(program.weeks[weekIndex].id) { Text("Settimana già iniziata: prescrizione protetta.").foregroundStyle(PivotTheme.amber) }
-                TrainingWeekEditor(week: $program.weeks[weekIndex], knownExercises: knownExercises)
-                    .disabled(started.contains(program.weeks[weekIndex].id))
+                Text("Sono protette solo le giornate già iniziate. Le altre giornate, anche della settimana corrente, restano modificabili.").font(.caption)
+                TrainingWeekEditor(week: $program.weeks[weekIndex], knownExercises: knownExercises,
+                    planID: plan.id, protectionWeek: original.weeks[weekIndex], library: library)
                 if let message { Text(message).foregroundStyle(PivotTheme.amber) }
             }.navigationTitle("Programma multi-settimana")
                 .toolbar {
@@ -279,7 +328,7 @@ struct TrainingProgramEditor: View {
                             var library = store.data.training ?? .init()
                             try TrainingProgramEdits.revise(planID: plan.id, expected: original, program: program, library: &library)
                             if store.change({ $0.training = library }) { dismiss() }
-                        } catch { message = "Controlla prescrizioni e collegamenti. Le settimane iniziate e i TM non possono essere riscritti da questo editor." }
+                        } catch { message = "Controlla prescrizioni e collegamenti. Le giornate iniziate e i TM sono protetti; una giornata potrebbe essere stata avviata mentre modificavi il programma." }
                     }.disabled(store.locked) }
                 }
         }
@@ -290,17 +339,43 @@ private struct TrainingWeekEditor: View {
     @EnvironmentObject private var store: PivotStore
     @Binding var week: TrainingWeek
     let knownExercises: [TrainingExercise]
+    let planID: UUID
+    let protectionWeek: TrainingWeek
+    let library: TrainingLibrary
+    private var protectedDays: Set<String> { TrainingProgramProtection.dayIDs(planID: planID, week: protectionWeek, library: library) }
     @State private var addingToDay: Int?
     @State private var message: String?
     var body: some View {
         Section("Settimana") {
             TextField("Nome", text: $week.name)
             Picker("Fase", selection: $week.phase) { ForEach(TrainingPhase.allCases) { Text($0.label).tag($0) } }
+                .disabled(protectionWeek.days.contains { protectedDays.contains($0.id) && $0.phase == nil })
+            if !protectedDays.isEmpty { Text("La fase ereditata dalle giornate protette resta fissa. Puoi scegliere una fase specifica per ogni giornata futura.").font(.caption) }
             TextField("Note della settimana", text: Binding(get: { week.notes ?? "" }, set: { week.notes = $0.isEmpty ? nil : $0 }), axis: .vertical)
         }
         ForEach(week.days.indices, id: \.self) { day in
             Section {
+                Text(TrainingProgramProtection.label(planID: planID, week: protectionWeek, dayID: week.days[day].id, library: library))
+                    .foregroundStyle(protectedDays.contains(week.days[day].id) ? PivotTheme.amber : PivotTheme.accent)
+                    .accessibilityIdentifier("program-day-status-\(week.days[day].id)")
+                if protectedDays.contains(week.days[day].id) {
+                    DisclosureGroup("Visualizza prescrizione protetta") {
+                        ForEach(week.days[day].exercises) { exercise in
+                            Text(exercise.name + " · " + exercise.variantLabel).font(.headline)
+                            Text(exercise.coachNotes)
+                            ForEach(exercise.prescribedSets ?? []) { set in
+                                Text(TrainingPrescriptionText.label(set, exercise: exercise,
+                                    loadKg: TrainingLoad.resolve(set, exercise: exercise,
+                                        maxes: protectionWeek.trainingMaxes ?? library.plans.first(where: { $0.id == planID })?.program?.trainingMaxes ?? [:],
+                                        increment: library.loadIncrementKg ?? 2.5))).font(.caption)
+                            }
+                        }
+                    }
+                }
+                Group {
                 TextField("Giornata", text: $week.days[day].name)
+                    .accessibilityIdentifier("program-day-name-\(week.days[day].id)")
+                TrainingPhasePicker(phase: $week.days[day].phase, title: "Fase della giornata", inheritanceLabel: "Usa fase settimana")
                 IntegerField(title: "Budget durata (min)", value: $week.days[day].targetDurationMinutes, identifier: "budget-\(day)")
                 Text((TrainingProgramBudget.minutes(week.days[day]).map { "Stima prudente: \($0) min" } ?? "Durata non stimabile: completa reps o durata") + "; nessun esercizio viene eliminato.").font(.caption)
                 ForEach(week.days[day].exercises.indices, id: \.self) { exercise in
@@ -311,6 +386,7 @@ private struct TrainingWeekEditor: View {
                 }
                 Button("Aggiungi esercizio") { addingToDay = day }
                 if week.days.count > 1 { Button("Rimuovi giornata", role: .destructive) { week.days.remove(at: day) } }
+                }.disabled(protectedDays.contains(week.days[day].id))
             } header: { Text(week.days[day].name) }
         }
         Button("Aggiungi giornata") { week.days.append(.init(id: UUID().uuidString, name: "Nuova giornata", exercises: [])) }
@@ -338,7 +414,7 @@ private struct TrainingWeekEditor: View {
         if let message { Text(message).foregroundStyle(PivotTheme.amber) }
     }
     private func add(_ selected: TrainingExercise) {
-        guard let day = addingToDay, week.days.indices.contains(day) else { addingToDay = nil; return }
+        guard let day = addingToDay, week.days.indices.contains(day), !protectedDays.contains(week.days[day].id) else { addingToDay = nil; return }
         let match = TrainingIdentity.match(selected, library: store.data.training ?? .init())
         guard !match.ambiguous else { message = "Identità ambigua: scegli il movimento già presente nel programma."; addingToDay = nil; return }
         var row = TrainingProgramEdits.newOccurrence(of: match.target)

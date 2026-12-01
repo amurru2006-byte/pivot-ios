@@ -60,7 +60,7 @@ enum TrainingReportPDF {
             }
             for (si, session) in sessions.enumerated() {
                 if si > 0 { page.begin() }
-                let plan = session.programName ?? library.plans.first { $0.id == session.planID }?.payload.name ?? "Scheda registrata nel diario"
+                let plan = session.prescriptionSnapshot?.planName ?? session.programName ?? library.plans.first { $0.id == session.planID }?.payload.name ?? "Scheda registrata nel diario"
                 let done = session.exercises.flatMap(\.sets).filter(\.done).count
                 let skipped = session.exercises.reduce(0) { $0 + ($1.skipped == true ? $1.sets.count : $1.sets.filter { $0.skipped == true }.count) }
                 let phase = "Fase dichiarata: \(session.phase?.label ?? "non dichiarata")"
@@ -75,6 +75,22 @@ enum TrainingReportPDF {
                 if let week = session.programWeekNumber { page.text("Programma · W\(week)", size: 10) }
                 if let maxes = session.trainingMaxSnapshot {
                     page.text("TM della sessione: " + maxes.keys.sorted().map { "\($0) \(maxes[$0]!.formatted()) kg" }.joined(separator: " · "), size: 9)
+                }
+                if let original = session.prescriptionSnapshot {
+                    page.text("Prescrizione all’avvio · " + PivotDate.shortDate(original.capturedAt) + " " + PivotDate.time(original.capturedAt), size: 9)
+                    page.text("Fase all’avvio: " + (original.phase?.label ?? "non dichiarata"), size: 9)
+                    if let notes = original.weekNotes, !notes.isEmpty { page.note("NOTE SETTIMANA ALL’AVVIO", notes) }
+                    // Recorded results and intentional session corrections remain
+                    // in the normal tables below; this is the immutable source.
+                    for exercise in original.day.exercises {
+                        page.text("Originale: " + exercise.name + " · " + exercise.variantLabel, size: 9)
+                        if !exercise.coachNotes.isEmpty { page.note("NOTE ORIGINALI", exercise.coachNotes) }
+                        for set in exercise.prescribedSets ?? [] {
+                            page.text(TrainingPrescriptionText.label(set, exercise: exercise,
+                                loadKg: TrainingLoad.resolve(set, exercise: exercise,
+                                    maxes: original.trainingMaxes ?? [:], increment: original.loadIncrementKg ?? 2.5)), size: 9)
+                        }
+                    }
                 }
                 page.summary([
                     ("DATA", PivotDate.shortDate(session.start)),

@@ -151,6 +151,66 @@
     [
       "TrainingIdentityTests",
       "testV2NormalizesAliasesWithoutChangingPrescriptionsOrHistory"
+    ],
+    [
+      "TrainingProgramProtectionTests",
+      "testACompletedMondayProtectsOnlyMonday"
+    ],
+    [
+      "TrainingProgramProtectionTests",
+      "testBWednesdayChangesAfterTwoCompletedDaysWithoutRewritingHistory"
+    ],
+    [
+      "TrainingProgramProtectionTests",
+      "testCFutureWeeksImmediatelyEditableWhileW1InProgress"
+    ],
+    [
+      "TrainingProgramProtectionTests",
+      "testDActiveV2AndSelectedWeekSurviveFullBackupRoundTrip"
+    ],
+    [
+      "TrainingProgramProtectionTests",
+      "testENewSessionAndTextReportUseV2PrescriptionAndContext"
+    ],
+    [
+      "TrainingProgramProtectionTests",
+      "testFActivationPreservesLegacyHistoryBytesAndDoesNotRelinkIt"
+    ],
+    [
+      "TrainingProgramProtectionTests",
+      "testStaleLegacyPreviewCannotStartAfterV2Activation"
+    ],
+    [
+      "TrainingProgramProtectionTests",
+      "testInvalidV2SelectionNeverFallsBackToLegacyTemplate"
+    ],
+    [
+      "TrainingProgramProtectionTests",
+      "testSnapshotRoundTripPreservesAllPrescriptionFieldsAndResults"
+    ],
+    [
+      "TrainingProgramProtectionTests",
+      "testSnapshotCorruptionIsRejectedRatherThanReconstructed"
+    ],
+    [
+      "TrainingProgramProtectionTests",
+      "testNewlyStartedDayRejectsStaleEditorAtomically"
+    ],
+    [
+      "TrainingProgramProtectionTests",
+      "testProtectedDayCannotBeRemovedOrHaveInheritedPhaseChanged"
+    ],
+    [
+      "TrainingProgramProtectionTests",
+      "testActivationRequiresConfirmationAndKeepsExistingSelectionOnFailure"
+    ],
+    [
+      "TrainingProgramProtectionTests",
+      "testOlderSessionsWithoutSnapshotStayUnchangedOnReadAndProgramEdit"
+    ],
+    [
+      "TrainingProgramProtectionTests",
+      "testSnapshotKeepsUnilateralHeavyDropSequenceAndWarmupWithSameCanonicalID"
     ]
   ],
   "native": [
@@ -165,6 +225,10 @@
     [
       "TrainingProgramPDFTests",
       "testSessionPDFContainsPrescriptionEffortPauseAndWeekSnapshot"
+    ],
+    [
+      "TrainingProgramSnapshotPDFTests",
+      "testReportKeepsOriginalV2ContextAndPrescriptionAfterFutureProgramEdit"
     ]
   ],
   "ui": [
@@ -175,14 +239,22 @@
     [
       "TrainingProgramInteractionTests",
       "testOpeningCheckpointDoesNotChangeTMOrCreateSession"
+    ],
+    [
+      "TrainingProgramProtectionInteractionTests",
+      "testPartiallyCompletedWeekKeepsFutureDayEditableAndPersistsEdit"
+    ],
+    [
+      "TrainingProgramProtectionInteractionTests",
+      "testExplicitV2ActivationSurvivesRelaunchAndNewSessionShowsV2"
     ]
   ],
-  "core_total": 1147,
-  "native_total": 31,
-  "ui_total": 115,
+  "core_total": 1162,
+  "native_total": 32,
+  "ui_total": 117,
   "ui_shards": {
     "finance": 27,
-    "workout": 38,
+    "workout": 40,
     "profile": 23,
     "pairing": 27
   }

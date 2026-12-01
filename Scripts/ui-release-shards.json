@@ -39,7 +39,8 @@
     "PivotInteractionTests/testWorkoutVoiceGuideDoesNotCompleteTheSet",
     "PivotInteractionTests/testCameraSetupKeepsTheSeriesUnchangedAndWaitsForExplicitStart",
     "TrainingProgramInteractionTests",
-    "RecoveryIncomeInteractionTests/testSharedWidgetViewTransitionsAtZeroAndOnlyCountsDelayAfterAllowance"
+    "RecoveryIncomeInteractionTests/testSharedWidgetViewTransitionsAtZeroAndOnlyCountsDelayAfterAllowance",
+    "TrainingProgramProtectionInteractionTests"
   ],
   "profile": [
     "HealthRefreshInteractionTests",

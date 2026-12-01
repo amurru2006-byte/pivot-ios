@@ -747,13 +747,19 @@ final class PivotStore: ObservableObject {
         }.value
     }
 
-    func installTrainingPlan(_ plan: TrainingPlan) throws {
+    func installTrainingPlan(_ plan: TrainingPlan, activate: Bool = true) throws {
         var library = data.training ?? TrainingLibrary()
         guard library.plans.count < 6 else { throw TrainingError.invalidPlan }
         guard StudyFiles.documents(in: data).reduce(0, { $0 + $1.byteCount }) + (plan.document?.byteCount ?? 0) <= StudyFiles.maximumLibraryBytes else { throw StudyFileError.libraryFull }
-        library.plans.append(plan); library.activePlanID = plan.id
-        try library.validate()
+        try TrainingPlanSelection.install(plan, activate: activate, library: &library)
         guard change({ $0.training = library }) else { throw BackupError.invalidData }
+    }
+
+    func activateTrainingPlan(_ planID: UUID) async throws {
+        guard !locked, !isRestoring, !isLoading else { throw BackupError.invalidData }
+        var library = data.training ?? TrainingLibrary()
+        try TrainingPlanSelection.activate(planID: planID, confirmed: true, library: &library)
+        guard change({ $0.training = library }), await flushWorkoutChanges() else { throw BackupError.invalidData }
     }
 
     @discardableResult func saveTraining(_ session: TrainingSession, tips: [String: String], event: CalendarItem?, historicalEdit: Bool = false) -> Bool {
@@ -764,6 +770,10 @@ final class PivotStore: ObservableObject {
             TrainingSetTemplate.rememberWarmupFractions(in: &session.exercises[index].sets)
         }
         let previous = library.sessions.first { $0.id == session.id }
+        if let captured = previous?.prescriptionSnapshot, session.prescriptionSnapshot != captured {
+            error = "La prescrizione originale della sessione è protetta. Riapri l’allenamento senza riscrivere lo snapshot."
+            return false
+        }
         let correctingHistory = historicalEdit || previous?.end != nil
         let earned = correctingHistory ? [] : TrainingRecords.newAchievements(session: session, previous: previous, library: library, profile: data.strengthProfile)
         if !earned.isEmpty { library.achievements = TrainingRecords.retainingHistory((library.achievements ?? []) + earned) }

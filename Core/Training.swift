@@ -300,6 +300,9 @@ struct TrainingSession: Codable, Identifiable, Equatable {
     var trainingMaxSnapshot: [String: Double]? = nil
     var loadIncrementKg: Double? = nil
     var programName: String? = nil
+    // Original prescription, independent of later program edits and recorded results.
+    // Nil in older archives: never reconstruct historical prescriptions from today's plan.
+    var prescriptionSnapshot: TrainingPrescriptionSnapshot? = nil
 }
 
 struct TrainingLibrary: Codable {
@@ -360,6 +363,7 @@ struct TrainingLibrary: Codable {
                     && ($0.kind != .rank || ($0.rankLevel != nil && $0.benchmark != nil)) }) else { throw TrainingError.invalidPlan }
         }
         for session in sessions {
+            if let snapshot = session.prescriptionSnapshot { try snapshot.validate(for: session) }
             if session.programID != nil {
                 guard session.programWeekID.map({ !$0.isEmpty }) == true,
                       session.programWeekNumber.map({ (1...52).contains($0) }) == true,
@@ -445,6 +449,8 @@ enum TrainingExport {
     static func text(_ session: TrainingSession, library: TrainingLibrary) -> String {
         var rows = ["PIVOT — \(session.dayName)", "Data: \(PivotDate.key(session.start))", "Inizio: \(PivotDate.time(session.start))", "Fine: \(session.end.map(PivotDate.time) ?? "in corso")"]
         rows.append("Fase dichiarata: \(session.phase?.label ?? "non dichiarata")")
+        if let name = session.prescriptionSnapshot?.planName ?? session.programName { rows.append("Programma della sessione: " + name) }
+        if let week = session.programWeekNumber { rows.append("Settimana: W\(week)") }
         for log in session.exercises {
             rows.append(log.exercise.prescribedSets == nil ? "\n\(log.exercise.name) · programma \(log.exercise.sets) × \(log.exercise.reps)" : "\n\(log.exercise.name) · \(log.exercise.prescriptionSummary)")
             if let last = library.previous(exerciseID: log.exercise.canonicalID, before: session.start, excluding: session.id) {

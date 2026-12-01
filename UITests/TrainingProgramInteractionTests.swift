@@ -29,6 +29,9 @@ final class TrainingProgramInteractionTests: XCTestCase {
         app.navigationBars["Programma V2 TEST"].buttons.element(boundBy: 0).tap()
         let confirm = app.buttons["Conferma e importa programma V2"]; reveal(confirm, in: app); confirm.tap()
         XCTAssertTrue(app.staticTexts["Programma V2 TEST"].waitForExistence(timeout: 8))
+        let activate = app.buttons["Usa questo programma"]; reveal(activate, in: app); activate.tap()
+        reveal(app.staticTexts["Programma attivo · V2"], in: app, up: false)
+        XCTAssertTrue(app.staticTexts["Programma attivo · V2"].waitForExistence(timeout: 8))
     }
     private func verify(_ app: XCUIApplication) {
         let check = app.buttons["program-v2-verify"]; reveal(check, in: app); check.tap()

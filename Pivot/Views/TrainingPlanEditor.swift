@@ -119,7 +119,7 @@ struct TrainingRevisionsView: View {
                     if let program = revision.program {
                         Text("Versione programma: \(program.weeks.count) settimane")
                         Text(program.currentTrainingMaxes.keys.sorted().map { "\($0): \(program.currentTrainingMaxes[$0]!.formatted()) kg" }.joined(separator: " · ")).font(.caption)
-                        Text("Il ripristino non può riscrivere settimane già iniziate o sostituire un checkpoint TM confermato.").font(.caption)
+                        Text("Il ripristino non può riscrivere giornate già iniziate o sostituire un checkpoint TM confermato.").font(.caption)
                     }
                     Text("Fase scheda: \(revision.payload.phase?.label ?? "non dichiarata")").font(.caption)
                     if !revision.note.isEmpty { Text(revision.note).font(.caption).foregroundStyle(PivotTheme.blue) }

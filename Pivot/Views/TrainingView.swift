@@ -83,7 +83,7 @@ struct TrainingView: View {
             if let event { Label(event.title, systemImage: "calendar").font(.subheadline) }
             if let plan = library.activePlan {
                 PivotCard(tint: PivotTheme.accent) {
-                    Label("Scheda attiva", systemImage: "doc.richtext").font(.caption).foregroundStyle(PivotTheme.accent)
+                    Label(plan.program == nil ? "Scheda legacy attiva · V1" : "Programma attivo · V2", systemImage: "doc.richtext").font(.caption).foregroundStyle(PivotTheme.accent)
                     Text(plan.payload.name).font(.title2.bold())
                     if plan.program != nil { TrainingProgramPanel(plan: plan) }
                     if let phase = plan.payload.phase { Text("Fase scheda: \(phase.label)").font(.subheadline).foregroundStyle(PivotTheme.muted) }
@@ -118,6 +118,14 @@ struct TrainingView: View {
             Text("Solo PDF preparati per Pivot. L'importazione mostra un riepilogo da confermare e non cancella gli allenamenti precedenti.").font(.caption).foregroundStyle(PivotTheme.muted)
             #if DEBUG && targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("--interaction-test"), ProcessInfo.processInfo.arguments.contains("--training-program-test") {
+                if ProcessInfo.processInfo.arguments.contains("--program-protection-test") {
+                    Button("Prepara protezione V2 TEST") {
+                        Task { do { try await TrainingProgramProtectionFixture.install(store); message = "Protezione pronta" } catch { message = error.localizedDescription } }
+                    }.accessibilityIdentifier("program-protection-fixture")
+                    Button("Verifica protezione V2 TEST") {
+                        Task { do { message = try await TrainingProgramProtectionFixture.verify(store) } catch { message = "Protezione non valida: " + error.localizedDescription } }
+                    }.accessibilityIdentifier("program-protection-verify")
+                }
                 Button("Prepara programma V2 TEST") {
                     Task {
                         do {
@@ -238,13 +246,7 @@ struct TrainingView: View {
                 Button("Importa scheda di prova") { Task { await importTestPDF() } }.accessibilityIdentifier("import-training-fixture")
             }
             #endif
-            if library.plans.count > 1 {
-                PivotCard {
-                    Picker("Scheda da usare", selection: Binding(get: { library.activePlanID }, set: { id in store.change { $0.training?.activePlanID = id } })) {
-                        ForEach(library.plans) { Text($0.payload.name).tag(Optional($0.id)) }
-                    }
-                }
-            }
+            if !library.plans.isEmpty { TrainingProgramSelector() }
             if !library.sessions.isEmpty {
                 PivotCard {
                     Text("Riepilogo settimanale per il PT").font(.headline)
@@ -275,9 +277,12 @@ struct TrainingView: View {
                             focusSetID: link.setID, historicalEdit: recorded.end != nil)
                     }
                 case .day(let planID, let dayID):
-                    if let plan = library.plans.first(where: { $0.id == planID }),
+                    if let plan = library.activePlan, plan.id == planID,
                        let day = plan.payload.days.first(where: { $0.id == dayID }) {
                         TrainingSessionView(plan: plan, day: day, library: library, event: event)
+                            .id("\(plan.id)-\(plan.selectedWeekID ?? "legacy")-\(day.id)")
+                    } else {
+                        EmptyCard(title: "Il programma attivo è cambiato", message: "Torna in Palestra e apri una giornata del programma attivo. Gli allenamenti già iniziati restano nello storico.", icon: "arrow.triangle.2.circlepath")
                     }
                 case .history(let planID, let dayID, let dayName):
                     TrainingDayHistoryView(planID: planID, dayID: dayID, dayName: dayName)
@@ -529,6 +534,10 @@ struct TrainingSessionView: View {
     private var sessionHeader: some View {
         PivotCard(tint: PivotTheme.accent) {
             Text(!hasStarted ? "Pronto per iniziare" : session.end == nil ? "Allenamento in corso" : "Allenamento terminato").font(.headline)
+            if let name = session.prescriptionSnapshot?.planName ?? session.programName {
+                Text("Programma della sessione: " + name).accessibilityIdentifier("session-program-name")
+                if let week = session.programWeekNumber { Text("W\(week) · \(session.prescriptionSnapshot?.phase?.label ?? session.phase?.label ?? "fase non dichiarata")") }
+            }
             TrainingPhasePicker(phase: $session.phase, title: "Fase di questo allenamento")
                 .accessibilityIdentifier("workout-phase")
                 .disabled(store.locked || store.isRestoring)
@@ -1188,14 +1197,20 @@ struct TrainingSessionView: View {
     }
     private func startWorkout() {
         guard !hasStarted, !starting, !store.locked, !removed else { return }
+        let current = store.data.training ?? .init()
+        guard let dayID = session.dayID,
+              let fresh = try? TrainingPlanSelection.makeActiveSession(planID: session.planID, dayID: dayID,
+                  expectedWeekID: session.programWeekID, eventID: event?.id, library: current) else {
+            message = "Il programma attivo è cambiato: torna in Palestra e riapri la giornata. Nessuna sessione avviata."; return
+        }
         if session.programID != nil {
-            let current = store.data.training ?? .init()
-            guard let plan = current.plans.first(where: { $0.id == session.planID }),
-                  let day = plan.payload.days.first(where: { $0.id == session.dayID }) else { message = "Il programma è cambiato: riapri la giornata."; return }
-            let fresh = current.makeSession(plan: plan, day: day, eventID: event?.id)
             guard fresh.trainingMaxSnapshot == session.trainingMaxSnapshot,
                   fresh.exercises.map(\.exercise) == session.exercises.map(\.exercise),
-                  fresh.loadIncrementKg == session.loadIncrementKg, fresh.phase == session.phase else { message = "Prescrizioni o TM cambiati: riapri la giornata prima di iniziare."; return }
+                  fresh.loadIncrementKg == session.loadIncrementKg, fresh.phase == session.phase,
+                  fresh.programName == session.programName,
+                  fresh.prescriptionSnapshot?.day == session.prescriptionSnapshot?.day else { message = "Prescrizioni o TM cambiati: riapri la giornata prima di iniziare."; return }
+        } else if fresh.exercises.map(\.exercise) != session.exercises.map(\.exercise) {
+            message = "La scheda è cambiata: riapri la giornata prima di iniziare."; return
         }
         starting = true
         let library = store.data.training ?? TrainingLibrary(), snapshot = session
@@ -1210,9 +1225,13 @@ struct TrainingSessionView: View {
             guard !Task.isCancelled, !store.locked, !removed, !hasStarted else { return }
             guard revision == store.data.updatedAt else { message = "Lo storico è cambiato: ripremi Inizia allenamento."; return }
             session.start = Date()
+            session.prescriptionSnapshot = fresh.prescriptionSnapshot?.captured(at: session.start)
             session.durationPrediction = estimate.flatMap { TrainingDurationPrediction.capture($0, session: session, now: session.start) }
             hasStarted = true
             if !save(startLiveActivity: true) { hasStarted = false }
+            else if !(await store.flushWorkoutChanges()) {
+                message = "La prescrizione è conservata in memoria, ma il salvataggio su disco non è confermato. Tieni Pivot aperto e controlla lo stato di salvataggio."
+            }
         }
     }
     @discardableResult private func save(startLiveActivity: Bool = false) -> Bool {
