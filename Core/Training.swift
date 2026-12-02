@@ -141,6 +141,7 @@ struct TrainingSet: Codable, Identifiable, Equatable {
     var rightSeconds: Int? = nil
     var restSeconds: Int? = nil
     var actualRestSeconds: Int? = nil
+    var appliedRestSeconds: Int? = nil
     var effortTiming: TrainingEffortSample? = nil
     var completedAt: Date? = nil
     // nil identifies backups and sessions created before 0.7.5. New sets added
@@ -160,6 +161,13 @@ struct TrainingSet: Codable, Identifiable, Equatable {
     var rightLoadKg: Double? = nil
     var rightReps: Int? = nil
     var attemptOutcome: TrainingAttemptOutcome? = nil
+    var actualSide: TrainingExecutionSide? = nil
+    var performedSide: TrainingSide? {
+        if let actualSide {
+            switch actualSide { case .left: return .left; case .right: return .right; case .both: return nil }
+        }
+        return prescription?.side
+    }
     var isResolved: Bool { done || skipped == true }
     func explicitlySkippedHold(_ exercise: TrainingExercise) -> Bool {
         guard exercise.usesDuration else { return false }
@@ -177,8 +185,8 @@ struct TrainingSet: Codable, Identifiable, Equatable {
         if exercise.separateSides == true && (prescription != nil || leftReps != nil || rightReps != nil) {
             let left = leftLoadKg.map { $0.isFinite && $0 >= 0 } == true && (leftReps ?? 0) > 0
             let right = rightLoadKg.map { $0.isFinite && $0 >= 0 } == true && (rightReps ?? 0) > 0
-            if prescription?.side == .left { return left }
-            if prescription?.side == .right { return right }
+            if performedSide == .left { return left }
+            if performedSide == .right { return right }
             return left && right
         }
         if prescription?.attemptRole != nil {
@@ -275,6 +283,9 @@ struct TrainingExerciseLog: Codable, Identifiable, Equatable {
     var notes: String = ""
     var skipped: Bool? = nil
     var skipReason: String? = nil
+    // Only actual warm-up/drop omissions; the original prescription remains in
+    // exercise.prescribedSets and the immutable session snapshot.
+    var omittedPrescriptionIDs: [UUID]? = nil
 }
 
 struct TrainingSession: Codable, Identifiable, Equatable {
@@ -321,7 +332,7 @@ struct TrainingLibrary: Codable {
     }
     func makeSession(plan: TrainingPlan, day: TrainingDay, eventID: String?, now: Date = Date()) -> TrainingSession {
         if let prescribed = TrainingProgramSession.make(plan: plan, day: day, eventID: eventID,
-                increment: loadIncrementKg ?? 2.5, now: now) { return TrainingEdits.preservingCatalogChoices(in: prescribed, library: self) }
+                increment: loadIncrementKg ?? 2.5, now: now) { return TrainingSessionPrefill.applying(to: TrainingEdits.preservingCatalogChoices(in: prescribed, library: self), library: self) }
         let logs = day.exercises.map { exercise in
             let last = previous(exerciseID: exercise.canonicalID, before: now)
             let sets = TrainingSetTemplate.next(previous: last, prescribedWorkingSets: exercise.sets)
@@ -384,10 +395,9 @@ struct TrainingLibrary: Codable {
                 guard timing.isValid, session.exercises.contains(where: { $0.sets.contains { $0.id == timing.targetSetID } }) else { throw TrainingError.invalidPlan }
             }
             for log in session.exercises {
+                guard log.exercise.prescribedSets != nil || log.omittedPrescriptionIDs == nil else { throw TrainingError.invalidPlan }
                 if let prescribed = log.exercise.prescribedSets {
-                    let captured = log.sets.compactMap(\.prescription)
-                    guard captured == prescribed, TrainingPrescriptionValidation.sets(captured, exercise: log.exercise,
-                        maxes: session.trainingMaxSnapshot ?? [:]) else { throw TrainingError.invalidPlan }
+                    guard !prescribed.isEmpty, TrainingSessionAdjustments.valid(log, maxes: session.trainingMaxSnapshot ?? [:]) else { throw TrainingError.invalidPlan }
                     for set in log.sets where set.prescription != nil {
                         guard set.prescribedLoadKg == TrainingLoad.resolve(set.prescription!, exercise: log.exercise,
                             maxes: session.trainingMaxSnapshot ?? [:], increment: session.loadIncrementKg ?? 2.5) else { throw TrainingError.invalidPlan }
@@ -405,6 +415,7 @@ struct TrainingLibrary: Codable {
                           && ([set.durationSeconds, set.leftSeconds, set.rightSeconds].allSatisfy { $0.map { (0...86400).contains($0) } ?? true })
                           && (set.restSeconds.map { (0...3600).contains($0) } ?? true)
                           && (set.actualRestSeconds.map { $0 >= 0 } ?? true)
+                          && (set.appliedRestSeconds.map { (0...3600).contains($0) } ?? true)
                           && (set.effortTiming.map { $0.isValid && set.done } ?? true)
                           && (set.note?.count ?? 0) <= TrainingSetEntry.noteLimit
                           && TrainingSetV2Validation.valid(set, exercise: log.exercise)
@@ -467,7 +478,7 @@ enum TrainingExport {
                 rows.append("Serie \(set.number) · \(set.resolvedKind.label)\(group): \(TrainingReports.performance(set, exercise: log.exercise)) · \(set.done ? "fatta" : "non fatta")\(failure) · recupero \(set.restSeconds ?? log.exercise.restSeconds) s" + (set.effortTiming.map { " · ritardo stimato +" + TrainingEffortTiming.clock($0.lateSeconds) } ?? ""))
             }
             if !log.notes.isEmpty { rows.append("Note: \(log.notes)") }
-            if let tip = library.tips[log.id], !tip.isEmpty { rows.append("Promemoria tecnici: \(tip)") }
+            if let tip = library.tips[log.exercise.canonicalID] ?? library.tips[log.id], !tip.isEmpty { rows.append("Promemoria tecnici: \(tip)") }
         }
         if !session.notes.isEmpty { rows.append("\nNote allenamento: \(session.notes)") }
         return rows.joined(separator: "\n")

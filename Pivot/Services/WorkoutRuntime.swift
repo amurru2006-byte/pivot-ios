@@ -48,7 +48,12 @@ enum WorkoutRuntime {
             case "right+": set.rightSeconds = min(86400, (set.rightSeconds ?? 0) + 1)
             case "right-": set.rightSeconds = max(0, (set.rightSeconds ?? 0) - 1)
             case "done":
-                let outcome = TrainingCompletion.toggle(in: &session, exerciseIndex: ei, setIndex: si, timingLibrary: store.data.training)
+                if let round = TrainingRound.containing(set, in: session.exercises[ei]), round.components.allSatisfy(\.isResolved) {
+                    status = "Round già registrato. Riaprilo esplicitamente in Pivot se serve correggerlo."; await update(session); return
+                }
+                let outcome = TrainingRound.containing(set, in: session.exercises[ei]) != nil
+                    ? TrainingRound.complete(in: &session, exerciseIndex: ei, setID: set.id, library: store.data.training)
+                    : TrainingCompletion.toggle(in: &session, exerciseIndex: ei, setIndex: si, timingLibrary: store.data.training)
                 guard outcome != .invalid else { status = "Inserisci i valori prima di confermare"; await update(session); return }
                 set = session.exercises[ei].sets[si]
                 focusedSet[session.id] = nil
@@ -118,6 +123,7 @@ enum WorkoutRuntime {
             for activity in activities { await activity.end(nil, dismissalPolicy: .immediate) }; return
         }
         let exercise = current.exercise, set = current.set
+        let round = session.exercises.first(where: { $0.id == exercise.id }).flatMap { TrainingRound.containing(set, in: $0) }
         let state = WorkoutAttributes.ContentState(exercise: exercise.name, setID: set.id.uuidString, number: set.number, kind: set.resolvedKind.label,
             kg: set.kg, reps: set.reps, seconds: set.durationSeconds, left: set.leftSeconds, right: set.rightSeconds,
             isometric: exercise.usesDuration, weighted: exercise.weightedHold == true, separateSides: exercise.separateSides == true,
@@ -126,7 +132,7 @@ enum WorkoutRuntime {
                 ? TrainingReports.performance(set, exercise: exercise) + " · modifica lati in Pivot" : status), isDone: next == nil,
             targetSets: exercise.sets, targetReps: exercise.reps,
             workingNumber: current.workingNumber, restExercise: origin?.exercise.name,
-            lateAt: session.effortWindow?.lateAt)
+            lateAt: session.effortWindow?.lateAt, roundNumber: round?.number)
         let content = ActivityContent(state: state, staleDate: session.rest?.deadline)
         if activities.isEmpty && start {
             guard ActivityAuthorizationInfo().areActivitiesEnabled else { status = "Abilita Attività live nelle impostazioni di iOS"; return }

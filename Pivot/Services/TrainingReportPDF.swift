@@ -118,7 +118,7 @@ enum TrainingReportPDF {
                         let cells = [
                             String(set.number), kind,
                             performance,
-                            "Prev. \(set.restSeconds ?? log.exercise.restSeconds) s\nEff. \(set.actualRestSeconds.map { "\($0) s" } ?? "—")",
+                            "Prev. \(TrainingRecovery.normal(set, exercise: log.exercise)) s" + (set.appliedRestSeconds.map { " · avviato \($0) s" } ?? "") + "\nEff. \(set.actualRestSeconds.map { "\($0) s" } ?? "—")",
                             set.completedAt.map(PivotDate.time) ?? "—", status
                         ]
                         if row == 0 { page.ensureTableSpace(heading, firstCells: cells); page.tableHeader() }

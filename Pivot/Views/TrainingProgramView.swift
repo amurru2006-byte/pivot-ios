@@ -203,6 +203,7 @@ struct TrainingProgramPanel: View {
                     ForEach(program.weeks) { week in Text("W\(week.weekNumber) · \(week.name) · \(week.phase.label)").tag(week.id) }
                 }.accessibilityIdentifier("training-program-week")
                 Button("Modifica settimane e prescrizioni") { editing = true }.disabled(store.locked)
+                NavigationLink("Aggiorna prescrizioni da patch") { TrainingProgramPatchView(planID: plan.id) }
                 NavigationLink("Riepilogo completo del programma") { TrainingProgramReview(program: program) }
                 Button("Esporta PDF programma V2") {
                     do {
@@ -450,6 +451,12 @@ private struct TrainingProgramExerciseEditor: View {
             if exercise.sets > 1 {
                 Button("Rimuovi ultima serie", role: .destructive) { exercise.prescribedSets?.removeLast(); exercise.sets = exercise.prescribedSets!.count }
             }
+            Button("Aggiungi round Heavy + Slow Drop") {
+                let number = ((exercise.prescribedSets ?? []).compactMap(\.roundNumber).max() ?? 0) + 1
+                exercise.prescribedSets = (exercise.prescribedSets ?? []) + TrainingRound.prescriptions(number: number, unilateral: exercise.separateSides == true)
+                exercise.sets = exercise.prescribedSets!.count
+            }.disabled(exercise.sets + (exercise.separateSides == true ? 4 : 2) > 30)
+            Text("I kg dei nuovi round restano da prescrivere o calibrare. Heavy RIR1, Slow Drop10–15, eccentrica3s e recupero finale150s sono valori iniziali modificabili.").font(.caption)
             TrainingProgressionRuleEditor(rule: $exercise.progressionRule)
         }
     }
@@ -487,7 +494,12 @@ private struct TrainingPrescriptionEditor: View {
             Text("Carico fisso e percentuale sono alternativi; lascia vuoti entrambi per un carico non prescritto.").font(.caption)
             DecimalField(title: "RPE target", unit: "", value: $value.targetRPE)
             DecimalField(title: "RIR target (alternativo a RPE)", unit: "", value: $value.targetRIR)
+            DecimalField(title: "RIR massimo del range (opzionale)", unit: "", value: $value.targetRIRMax)
+            DecimalField(title: "RPE massimo del range (opzionale)", unit: "", value: $value.targetRPEMax)
             IntegerField(title: "Recupero dopo serie / round", value: $value.restSeconds)
+            IntegerField(title: "Recupero a cedimento (opzionale)", value: $value.failureRestSeconds)
+            TextField("Istruzione tecnica di questa serie (opzionale)", text: Binding(get: { value.note ?? "" }, set: { value.note = $0.isEmpty ? nil : $0 }), axis: .vertical)
+            Text(TrainingRecovery.rirHelp + "\n" + TrainingRecovery.rpeHelp).font(.caption)
             DecimalField(title: "Pausa nel movimento", unit: "s", value: $value.movementPauseSeconds)
             TextField("Posizione della pausa", text: Binding(get: { value.movementPausePosition ?? "" }, set: { value.movementPausePosition = $0.isEmpty ? nil : $0 }))
             TrainingTempoEditor(tempo: $value.tempo)
@@ -544,9 +556,9 @@ struct TrainingProgramSetEntry: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if exercise.separateSides == true && !exercise.usesDuration && set.prescription != nil {
-                if set.prescription?.side != .right { side(.left) }
-                if set.prescription?.side != .left { side(.right) }
-                if set.prescription?.side == nil {
+                if set.performedSide != .right { side(.left) }
+                if set.performedSide != .left { side(.right) }
+                if set.performedSide == nil {
                     HStack {
                         Button("Copia SX → DX") { set.rightLoadKg = set.leftLoadKg; set.rightReps = set.leftReps }
                         Button("Copia DX → SX") { set.leftLoadKg = set.rightLoadKg; set.leftReps = set.rightReps }
@@ -558,6 +570,10 @@ struct TrainingProgramSetEntry: View {
                 DecimalField(title: "RPE effettivo", unit: "", value: Binding(get: { set.actualRPE }, set: { set.actualRPE = $0; if $0 != nil { set.actualRIR = nil } }))
                 DecimalField(title: "oppure RIR", unit: "", value: Binding(get: { set.actualRIR }, set: { set.actualRIR = $0; if $0 != nil { set.actualRPE = nil } }))
             }
+            if set.prescription?.sequenceGroupID != nil {
+                Toggle("Cedimento", isOn: Binding(get: { set.reachesFailure }, set: { set.toFailure = $0 }))
+            }
+            if let warning = TrainingRecovery.message(set, exercise: exercise) { Text(warning).font(.caption).foregroundStyle(PivotTheme.amber) }
             if let role = set.prescription?.attemptRole {
                 Picker("\(role.rawValue) · esito", selection: $set.attemptOutcome) {
                     Text("Da confermare").tag(TrainingAttemptOutcome?.none)
@@ -578,10 +594,10 @@ struct TrainingProgramSetEntry: View {
             Text(side == .left ? "SX" : "DX")
             DecimalField(title: "Carico", unit: "kg", value: Binding(get: { side == .left ? set.leftLoadKg : set.rightLoadKg }, set: {
                 if side == .left { set.leftLoadKg = $0 } else { set.rightLoadKg = $0 }
-            }))
+            }), identifier: "side-load-" + (set.prescription?.id.uuidString ?? set.id.uuidString) + "-" + side.rawValue)
             IntegerField(title: "Reps", value: Binding(get: { side == .left ? set.leftReps : set.rightReps }, set: {
                 if side == .left { set.leftReps = $0 } else { set.rightReps = $0 }
-            }))
+            }), identifier: "side-reps-" + (set.prescription?.id.uuidString ?? set.id.uuidString) + "-" + side.rawValue)
         }
     }
 }

@@ -211,6 +211,118 @@
     [
       "TrainingProgramProtectionTests",
       "testSnapshotKeepsUnilateralHeavyDropSequenceAndWarmupWithSameCanonicalID"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testWarmup60AndWorking180StartDistinctTimers"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testNormal90AndExplicitFailure120DoNotRewritePrescription"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testUnexpectedBigThreeFailureExtendsAndWarnsWithoutChangingNextLoad"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testActualEffortOnlySuggestsRecoveryUnlessFailureIsMarked"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testOneRoundActionSavesEveryComponentAndStarts150OnlyAtEnd"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testInvalidRoundCompletionIsAtomicAndStartsNoTimer"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testExistingComponentSequencingStillHasNoRestBetweenHeavyAndDrop"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testExtraDropsAndOmittedDropStayActualOnlyAndRoundTrip"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testPrescribedWarmupCanBeRemovedAndExtraWarmupDoesNotEditProgram"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testLoad29IsPrefilledAndActual25NeverOverwritesTargetOrSnapshot"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testUnprescribedLoadUsesCanonicalHistoryAcrossVariants"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testPercentPrescriptionAlwaysWinsOverPreviousActualLoad"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testUnilateralPrefillFindsEachSideWithoutAddingLoads"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testMissingTargetAndHistoryLeavesCalibrationBlank"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testNewProgramImportKeepsPersonalTipsByteIdenticalAcrossVariants"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testOnlyVerifiedCoachRedundancyIsRemovedAndTechnicalNotesSurvive"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testTricepPushdownAliasesPreserveExistingIDAndNeverMergeOverhead"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testPatchW2PreservesCompletedW1HistoryTipsAndStableIDs"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testPatchRejectsStartedDayButAcceptsUnstartedFutureWeek"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testPatchWithLaterInvalidChangeCannotPartiallyModifyFutureProgram"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testPatchRechecksSessionsAfterReviewAndRejectsStaleBase"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testPatchRequiresConfirmationAndCannotBeReplayed"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testPatchStrictFieldsDuplicateKeysVersionsRangesAndAmbiguity"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testPatchBase64RoundTripAndExplicitNullForAlternativeLoad"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testPrescribedWorkingSetCannotBeOmittedOrTargetRemoved"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testActualSideDoesNotOverwritePrescribedSide"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testManualRestAndFailureAfterCompletionKeepOriginalActualStart"
+    ],
+    [
+      "TrainingStructuredProgrammingTests",
+      "testEffortRangesFailureRecoveryAndLegacyNilRoundTrip"
     ]
   ],
   "native": [
@@ -229,6 +341,10 @@
     [
       "TrainingProgramSnapshotPDFTests",
       "testReportKeepsOriginalV2ContextAndPrescriptionAfterFutureProgramEdit"
+    ],
+    [
+      "TrainingProgramPatchPDFTests",
+      "testPatchBase64BlockSurvivesActualPDFRendering"
     ]
   ],
   "ui": [
@@ -247,14 +363,30 @@
     [
       "TrainingProgramProtectionInteractionTests",
       "testExplicitV2ActivationSurvivesRelaunchAndNewSessionShowsV2"
+    ],
+    [
+      "TrainingStructuredProgrammingInteractionTests",
+      "testHeavySlowRoundHasOneConfirmationAndPersistsFourComponents"
+    ],
+    [
+      "TrainingStructuredProgrammingInteractionTests",
+      "testPrescribedKgPrefillsAndActualOverrideKeepsTargetAfterRelaunch"
+    ],
+    [
+      "TrainingStructuredProgrammingInteractionTests",
+      "testPatchRequiresPreviewAndConfirmationAndKeepsStartedW1Snapshot"
+    ],
+    [
+      "TrainingStructuredProgrammingInteractionTests",
+      "testRemovingPrescribedWarmupAndAddingExtraKeepsOriginalSnapshot"
     ]
   ],
-  "core_total": 1162,
-  "native_total": 32,
-  "ui_total": 117,
+  "core_total": 1190,
+  "native_total": 33,
+  "ui_total": 121,
   "ui_shards": {
     "finance": 27,
-    "workout": 40,
+    "workout": 44,
     "profile": 23,
     "pairing": 27
   }

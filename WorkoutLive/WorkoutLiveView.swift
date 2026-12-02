@@ -41,7 +41,7 @@ struct WorkoutLiveView: View {
                     }.frame(width: 78).foregroundStyle(.red)
                         .accessibilityElement(children: .combine).accessibilityIdentifier("live-effort-delay")
                 }
-                if !resting && !state.isDone { action("checkmark", label: "Conferma serie", value: "done") }
+                if !resting && !state.isDone { action("checkmark", label: state.roundNumber == nil ? "Conferma serie" : "Completa round", value: "done") }
             }.frame(minHeight: 44)
             if resting {
                 HStack(spacing: 6) {
@@ -73,7 +73,9 @@ struct WorkoutLiveView: View {
                 HStack(spacing: 8) {
                     // Bilateral holds: adjust the two sides. Optional weight
                     // stays readable below and can be edited in the app.
-                    if state.isometric && state.separateSides {
+                    if let round = state.roundNumber {
+                        Text("Heavy + Slow Drop · Round \(round) · completa i dati nell’app").font(.caption)
+                    } else if state.isometric && state.separateSides {
                         metric("Sinistra", value: state.left.map { "\($0) s" } ?? "— s", minus: "left-", plus: "left+")
                         metric("Destra", value: state.right.map { "\($0) s" } ?? "— s", minus: "right-", plus: "right+")
                     } else {

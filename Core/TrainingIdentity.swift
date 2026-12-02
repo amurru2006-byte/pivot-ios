@@ -56,7 +56,7 @@ enum TrainingIdentity {
         .init(key: "plank", name: "Plank", catalogID: "Plank", aliases: ["Weighted Plank"]),
         .init(key: "dumbbell_incline_press", name: "Dumbbell Incline Press", catalogID: "Incline_Dumbbell_Press", aliases: ["Incline Dumbbell Press"]),
         .init(key: "hammer_curls", name: "Hammer Curls", catalogID: "Hammer_Curls", aliases: ["Hammer Curl"]),
-        .init(key: "cable_tricep_pushdown_rope", name: "Cable Tricep Pushdown (Rope)", catalogID: "Triceps_Pushdown_-_Rope_Attachment", aliases: ["Cable Tricep Pushdown"]),
+        .init(key: "cable_tricep_pushdown_rope", name: "Cable Tricep Pushdown (Rope)", catalogID: "Triceps_Pushdown_-_Rope_Attachment", aliases: ["Cable Tricep Pushdown", "Tricep Pushdown"]),
         .init(key: "seated_leg_curl", name: "Seated Leg Curl", catalogID: "Seated_Leg_Curl", aliases: []),
         .init(key: "machine_low_row", name: "Machine Low Row", catalogID: nil, aliases: []),
         .init(key: "machine_rear_delt", name: "Machine Rear Delt", catalogID: nil, aliases: []),
@@ -137,7 +137,7 @@ enum TrainingIdentity {
             result.catalogID = exactID.catalogID ?? original.catalogID
         } else if let entry, overrideID == nil {
             var candidates = known.filter { normalized($0.name) == normalized(entry.name) }
-            if candidates.isEmpty && entry.key == "scapula_push_ups" {
+            if candidates.isEmpty && ["scapula_push_ups", "cable_tricep_pushdown_rope"].contains(entry.key) {
                 candidates = known.filter { original in entry.aliases.contains { normalized($0) == normalized(original.name) } }
             }
             if candidates.isEmpty, let catalogID = entry.catalogID {
@@ -183,6 +183,12 @@ enum TrainingIdentity {
                 if entry(named: target.name)?.key == "plank" { target.isometric = true }
                 if normalized(e.name) == "weighted plank" { target.weightedHold = true }
                 result.weeks[wi].days[di].exercises[ei] = target
+            }
+        } }
+        for wi in result.weeks.indices { for di in result.weeks[wi].days.indices {
+            for ei in result.weeks[wi].days[di].exercises.indices {
+                let cleaned = TrainingCoachNotes.visible(result.weeks[wi].days[di].exercises[ei], program: result)
+                result.weeks[wi].days[di].exercises[ei].coachNotes = cleaned
             }
         } }
         try result.validate(); return result

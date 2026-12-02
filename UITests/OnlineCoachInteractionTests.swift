@@ -157,7 +157,15 @@ final class OnlineCoachInteractionTests: XCTestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 5)); done.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         let save = app.buttons["coach-routing-save"]
-        scrollControlIntoView(save, in: app); XCTAssertTrue(save.isEnabled); save.tap()
+        scrollControlIntoView(save, in: app); XCTAssertTrue(save.isEnabled)
+        // The failure snapshot retained both pending toggles and no saved
+        // preference message. Use one guarded touch on the real button center,
+        // then acknowledge the state transition before checking persistence.
+        XCTAssertTrue(save.isHittable); XCTAssertTrue(app.frame.contains(save.frame))
+        save.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let remembered = expectation(for: NSPredicate(format: "value == %@", "0"), evaluatedWith: remember)
+        wait(for: [remembered], timeout: 8)
+        XCTAssertEqual(remember.value as? String, "0")
         let accountLabel = app.staticTexts["coach-routing-account"]
         XCTAssertTrue(accountLabel.waitForExistence(timeout: 5)); XCTAssertTrue(accountLabel.label.contains("Account test"))
         closeDraft(in: app)

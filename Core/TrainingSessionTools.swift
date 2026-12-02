@@ -85,7 +85,7 @@ enum TrainingSetEntry {
     private static func positions(_ log: TrainingExerciseLog) -> [Position: [TrainingSet]] {
         Dictionary(grouping: TrainingSetTemplate.markingOrigins(log.sets, prescribedWorkingSets: log.exercise.sets)) {
             Position(kind: $0.resolvedKind, additional: $0.isAdditional == true, failure: $0.reachesFailure,
-                     side: $0.prescription?.side, attempt: $0.prescription?.attemptRole)
+                     side: $0.performedSide, attempt: $0.prescription?.attemptRole)
         }
     }
 
@@ -205,8 +205,8 @@ enum TrainingReports {
         if exercise.separateSides == true && (set.prescription != nil || set.leftReps != nil || set.rightReps != nil) {
             let left = "Sx \(set.leftLoadKg.map { $0.formatted() } ?? "—") kg × \(set.leftReps.map(String.init) ?? "—")"
             let right = "Dx \(set.rightLoadKg.map { $0.formatted() } ?? "—") kg × \(set.rightReps.map(String.init) ?? "—")"
-            if set.prescription?.side == .left { return left }
-            if set.prescription?.side == .right { return right }
+            if set.performedSide == .left { return left }
+            if set.performedSide == .right { return right }
             return left + " / " + right
         }
         return "\((set.externalLoadKg ?? set.kg).map { $0.formatted() } ?? "-") kg x \(set.reps.map(String.init) ?? "-") Reps"

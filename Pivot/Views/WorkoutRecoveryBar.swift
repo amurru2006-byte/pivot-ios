@@ -8,9 +8,12 @@ struct WorkoutRecoveryBar: View {
     let next: TrainingWorkoutContext.Selection?
     let pause: () -> Void
     let reset: () -> Void
+    var adjust: (Int) -> Void = { _ in }
     let advance: () -> Void
     @State private var minimized = false
     @State private var audioSettings = false
+    @State private var editingRest = false
+    @State private var requestedSeconds: Int?
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if minimized {
@@ -43,6 +46,19 @@ struct WorkoutRecoveryBar: View {
         .overlay(alignment: .top) { Divider() }
         .accessibilityElement(children: .contain).accessibilityIdentifier("workout-recovery-bar")
         .sheet(isPresented: $audioSettings) { NavigationStack { WorkoutRestAudioSettingsView() } }
+        .sheet(isPresented: $editingRest) {
+            NavigationStack {
+                Form {
+                    IntegerField(title: "Secondi rimanenti", value: $requestedSeconds)
+                    Text("Modifica soltanto questo timer. Il recupero effettivo conserva l'istante iniziale originale.").font(.caption)
+                    Button("Applica al timer") {
+                        guard let seconds = requestedSeconds, (0...3600).contains(seconds), let rest = session.rest else { return }
+                        adjust(seconds - rest.remaining(at: Date())); editingRest = false
+                    }.disabled(requestedSeconds.map { !(0...3600).contains($0) } ?? true)
+                }.navigationTitle("Modifica recupero")
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Annulla") { editingRest = false } } }
+            }.presentationDetents([.medium])
+        }
         .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in
             guard abs(value.translation.height) > abs(value.translation.width) else { return }
             if value.translation.height > 24 { setMinimized(true) }
@@ -71,6 +87,11 @@ struct WorkoutRecoveryBar: View {
                     Text(origin.exercise.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                         .accessibilityIdentifier("workout-rest-exercise")
                 }
+                HStack {
+                    Button("−30 s") { adjust(-30) }.frame(minHeight: 44)
+                    Button("+30 s") { adjust(30) }.frame(minHeight: 44)
+                    Button("Modifica timer") { requestedSeconds = session.rest?.remaining(at: Date()); editingRest = true }.frame(minHeight: 44)
+                }.buttonStyle(.borderless).font(.caption.weight(.semibold))
             }
             if session.rest == nil, let window = session.effortWindow {
                 TimelineView(.periodic(from: Date(), by: 1)) { context in

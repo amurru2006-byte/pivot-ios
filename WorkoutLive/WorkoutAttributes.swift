@@ -26,6 +26,7 @@ struct WorkoutAttributes: ActivityAttributes {
         var workingNumber: Int? = nil
         var restExercise: String? = nil
         var lateAt: Date? = nil
+        var roundNumber: Int? = nil
     }
 }
 

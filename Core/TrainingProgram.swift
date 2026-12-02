@@ -43,8 +43,8 @@ struct TrainingProgressionRule: Codable, Equatable {
                   guard set.done, set.skipped != true, let rir = set.actualRIR,
                         (targetRIR...(targetRIRMax ?? targetRIR)).contains(rir) else { return false }
                   if log.exercise.separateSides == true {
-                      if set.prescription?.side == .left { return (set.leftReps ?? 0) >= repMax }
-                      if set.prescription?.side == .right { return (set.rightReps ?? 0) >= repMax }
+                      if set.performedSide == .left { return (set.leftReps ?? 0) >= repMax }
+                      if set.performedSide == .right { return (set.rightReps ?? 0) >= repMax }
                       return (set.leftReps ?? 0) >= repMax && (set.rightReps ?? 0) >= repMax
                   }
                   return (set.reps ?? 0) >= repMax
@@ -65,7 +65,11 @@ struct TrainingSetPrescription: Codable, Equatable, Identifiable {
     var trainingMaxKey: String? = nil
     var targetRPE: Double? = nil
     var targetRIR: Double? = nil
+    var targetRPEMax: Double? = nil
+    var targetRIRMax: Double? = nil
     var restSeconds: Int? = nil
+    var failureRestSeconds: Int? = nil
+    var note: String? = nil
     var tempo: TrainingTempo? = nil
     var movementPauseSeconds: Double? = nil
     var movementPausePosition: String? = nil
@@ -82,11 +86,15 @@ struct TrainingSetPrescription: Codable, Equatable, Identifiable {
             && (targetLoadKg.map { $0.isFinite && (0...2000).contains($0) } ?? true)
             && (targetPercentOfTrainingMax.map { $0.isFinite && (1...150).contains($0) } ?? true)
             && TrainingPrescriptionValidation.effort(rpe: targetRPE, rir: targetRIR)
+            && (targetRPEMax.map { high in high.isFinite && targetRPE.map { low in (low...10).contains(high) } == true } ?? true)
+            && (targetRIRMax.map { high in high.isFinite && targetRIR.map { low in (low...10).contains(high) } == true } ?? true)
             && (targetReps.map { (1...1000).contains($0) } ?? true)
             && (targetRepMax.map { targetReps != nil && ((targetReps ?? 1)...1000).contains($0) } ?? true)
             && (targetDurationSeconds.map { (1...86400).contains($0) } ?? true)
             && !(targetReps != nil && targetDurationSeconds != nil)
             && (restSeconds.map { (0...3600).contains($0) } ?? true)
+            && (failureRestSeconds.map { (0...3600).contains($0) && $0 >= (restSeconds ?? 0) } ?? true)
+            && (note?.count ?? 0) <= 2000
             && (tempo?.isValid ?? true)
             && (movementPauseSeconds.map { $0.isFinite && (0...60).contains($0) } ?? true)
             && (movementPausePosition?.count ?? 0) <= 200
@@ -373,8 +381,7 @@ enum TrainingSequence {
         members(of: set, in: log).allSatisfy { $0.id == set.id || $0.isResolved }
     }
     static func restSeconds(after set: TrainingSet, in log: TrainingExerciseLog) -> Int {
-        let last = members(of: set, in: log).max { ($0.prescription?.sequenceOrder ?? 0) < ($1.prescription?.sequenceOrder ?? 0) }
-        return last?.restSeconds ?? log.exercise.restSeconds
+        return TrainingRecovery.roundSeconds(members(of: set, in: log), exercise: log.exercise)
     }
 }
 

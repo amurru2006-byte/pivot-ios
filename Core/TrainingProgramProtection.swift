@@ -38,6 +38,15 @@ struct TrainingPrescriptionSnapshot: Codable, Equatable {
                 guard let sets = exercise.prescribedSets,
                       TrainingPrescriptionValidation.sets(sets, exercise: exercise, maxes: maxes) else { throw TrainingError.invalidPlan }
             }
+            let originals = day.exercises.flatMap { exercise in (exercise.prescribedSets ?? []).map { (exercise, $0) } }
+            guard Set(originals.map { $0.1.id }).count == originals.count else { throw TrainingError.invalidPlan }
+            for log in session.exercises { for set in log.sets {
+                guard let prescription = set.prescription else { continue }
+                if let original = originals.first(where: { $0.1.id == prescription.id }) {
+                    guard prescription == original.1,
+                          set.prescribedLoadKg == TrainingLoad.resolve(original.1, exercise: original.0, maxes: maxes, increment: increment) else { throw TrainingError.invalidPlan }
+                } else { guard set.isAdditional == true else { throw TrainingError.invalidPlan } }
+            } }
         }
     }
 }
@@ -87,7 +96,7 @@ enum TrainingPlanSelection {
             // V2 failure must never fall through to the legacy session template.
             guard let session = TrainingProgramSession.make(plan: plan, day: day, eventID: eventID,
                 increment: library.loadIncrementKg ?? 2.5, now: now) else { throw TrainingError.invalidPlan }
-            return TrainingEdits.preservingCatalogChoices(in: session, library: library)
+            return TrainingSessionPrefill.applying(to: TrainingEdits.preservingCatalogChoices(in: session, library: library), library: library)
         }
         var session = library.makeSession(plan: plan, day: day, eventID: eventID, now: now)
         session.prescriptionSnapshot = .init(planID: plan.id, planName: plan.payload.name, day: day,

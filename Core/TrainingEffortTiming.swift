@@ -31,7 +31,7 @@ enum TrainingEffortTiming {
         return set.prescription?.targetReps ?? exercise.reps.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }.first ?? 8
     }
     static func key(exercise: TrainingExercise, sets: [TrainingSet]) -> String {
-        let shape = sets.map { "\($0.resolvedKind.rawValue):\(reps($0, exercise: exercise)):\($0.durationSeconds ?? $0.prescription?.targetDurationSeconds ?? 0):\($0.prescription?.side?.rawValue ?? "both"):\($0.prescription?.tempo?.label ?? ""):\($0.prescription?.movementPauseSeconds ?? 0)" }.joined(separator: "|")
+        let shape = sets.map { "\($0.resolvedKind.rawValue):\(reps($0, exercise: exercise)):\($0.durationSeconds ?? $0.prescription?.targetDurationSeconds ?? 0):\($0.performedSide?.rawValue ?? "both"):\($0.prescription?.tempo?.label ?? ""):\($0.prescription?.movementPauseSeconds ?? 0)" }.joined(separator: "|")
         return CoachDocumentSource.digest(Data((exercise.canonicalID + "|" + exercise.variantLabel + "|" + shape).utf8))
     }
     static func seed(exercise: TrainingExercise, sets: [TrainingSet]) -> Int {
@@ -50,7 +50,7 @@ enum TrainingEffortTiming {
                 }
             } else {
                 var reps = Self.reps(set, exercise: exercise)
-                if exercise.separateSides == true && set.prescription?.side == nil { reps = (set.leftReps ?? reps) + (set.rightReps ?? reps) }
+                if exercise.separateSides == true && set.performedSide == nil { reps = (set.leftReps ?? reps) + (set.rightReps ?? reps) }
                 let tempo = set.prescription?.tempo ?? exercise.tempo
                 var seconds: Double = tempo?.eccentricSeconds ?? 2.0
                 seconds += tempo?.pauseBottomSeconds ?? 0.0

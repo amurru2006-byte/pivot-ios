@@ -41,13 +41,14 @@ enum TrainingSetV2Validation {
         guard TrainingPrescriptionValidation.effort(rpe: set.actualRPE, rir: set.actualRIR),
               [set.leftLoadKg, set.rightLoadKg, set.prescribedLoadKg, set.externalLoadKg].allSatisfy({ $0.map { $0.isFinite && (0...2000).contains($0) } ?? true }),
               [set.leftReps, set.rightReps].allSatisfy({ $0.map { (0...1000).contains($0) } ?? true }),
-              set.prescription?.isValid ?? true else { return false }
+              set.prescription?.isValid ?? true,
+              set.actualSide == nil || (exercise.separateSides == true && !exercise.usesDuration && set.prescription?.sequenceGroupID != nil) else { return false }
         if let p = set.prescription {
             guard set.resolvedKind == p.kind else { return false }
             if exercise.separateSides == true && !exercise.usesDuration {
                 guard set.kg == nil, set.reps == nil else { return false }
-                if p.side == .left && (set.rightLoadKg != nil || set.rightReps != nil) { return false }
-                if p.side == .right && (set.leftLoadKg != nil || set.leftReps != nil) { return false }
+                if set.performedSide == .left && (set.rightLoadKg != nil || set.rightReps != nil) { return false }
+                if set.performedSide == .right && (set.leftLoadKg != nil || set.leftReps != nil) { return false }
             }
             if p.attemptRole == nil { return set.attemptOutcome == nil }
             guard !exercise.usesDuration, exercise.separateSides != true else { return false }
@@ -71,8 +72,8 @@ enum TrainingPrescriptionText {
         if let percent = p.targetPercentOfTrainingMax { parts.append("\(percent.formatted())% TM") }
         if let kg = loadKg ?? p.targetLoadKg { parts.append("\(kg.formatted()) kg") }
         if p.targetLoadKg == nil && p.targetPercentOfTrainingMax == nil { parts.append("carico non prescritto") }
-        if let rpe = p.targetRPE { parts.append("RPE \(rpe.formatted())") }
-        if let rir = p.targetRIR { parts.append("RIR \(rir.formatted())") }
+        if let rpe = p.targetRPE { parts.append("RPE " + rpe.formatted() + (p.targetRPEMax.map { "–" + $0.formatted() } ?? "")) }
+        if let rir = p.targetRIR { parts.append("RIR " + rir.formatted() + (p.targetRIRMax.map { "–" + $0.formatted() } ?? "")) }
         if let tempo = p.tempo ?? exercise.tempo { parts.append("tempo \(tempo.label)") }
         if let pause = p.movementPauseSeconds ?? exercise.movementPauseSeconds {
             parts.append("pausa nel movimento \(pause.formatted()) s " + (p.movementPausePosition ?? exercise.movementPausePosition ?? ""))
@@ -80,6 +81,8 @@ enum TrainingPrescriptionText {
             parts.append("pausa nel movimento: \(position) · durata non indicata")
         }
         parts.append("rec. \(p.restSeconds ?? exercise.restSeconds) s")
+        if let failure = p.failureRestSeconds { parts.append("cedimento: rec. \(failure) s") }
+        if let note = p.note, !note.isEmpty { parts.append(note) }
         if let round = p.roundNumber { parts.append("round \(round), ordine \(p.sequenceOrder ?? 0); recupero a fine round") }
         if let parent = p.dropSetParentSetID { parts.append("drop della serie \(parent.uuidString)") }
         return parts.joined(separator: " · ")

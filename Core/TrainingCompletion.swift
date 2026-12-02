@@ -15,6 +15,7 @@ enum TrainingCompletion {
         if set.isResolved {
             set.done = false; set.skipped = nil; set.completedAt = nil
             set.effortTiming = nil; session.effortWindow = nil
+            set.appliedRestSeconds = nil
             if TrainingSequence.members(of: set, in: session.exercises[exerciseIndex]).contains(where: { $0.id == session.rest?.setID }) { session.rest = nil }
             result = .reopened
         } else if set.explicitlySkippedHold(exercise) {
@@ -42,6 +43,7 @@ enum TrainingCompletion {
             set.done = true; set.skipped = nil; set.completedAt = now
             let log = session.exercises[exerciseIndex]
             let seconds = TrainingSequence.restSeconds(after: set, in: log)
+            set.appliedRestSeconds = TrainingSequence.startsRest(after: set, in: log) ? seconds : 0
             session.rest = TrainingSequence.startsRest(after: set, in: log) && seconds > 0 && session.end == nil
                 ? .init(exerciseID: exercise.id, setID: set.id, seconds: seconds, now: now) : nil
             result = .performed

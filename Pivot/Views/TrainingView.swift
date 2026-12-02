@@ -118,6 +118,14 @@ struct TrainingView: View {
             Text("Solo PDF preparati per Pivot. L'importazione mostra un riepilogo da confermare e non cancella gli allenamenti precedenti.").font(.caption).foregroundStyle(PivotTheme.muted)
             #if DEBUG && targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("--interaction-test"), ProcessInfo.processInfo.arguments.contains("--training-program-test") {
+                if ProcessInfo.processInfo.arguments.contains("--structured-program-test") {
+                    Button("Prepara prescrizioni strutturate TEST") {
+                        Task { do { try await TrainingProgramProtectionFixture.installStructured(store); message = "Strutturato pronto" } catch { message = error.localizedDescription } }
+                    }.accessibilityIdentifier("structured-program-fixture")
+                    Button("Verifica prescrizioni strutturate TEST") {
+                        do { message = try TrainingProgramProtectionFixture.structuredSummary(store) } catch { message = "Dati strutturati non validi" }
+                    }.accessibilityIdentifier("structured-program-verify")
+                }
                 if ProcessInfo.processInfo.arguments.contains("--program-protection-test") {
                     Button("Prepara protezione V2 TEST") {
                         Task { do { try await TrainingProgramProtectionFixture.install(store); message = "Protezione pronta" } catch { message = error.localizedDescription } }
@@ -472,6 +480,7 @@ struct TrainingSessionView: View {
                     WorkoutRecoveryBar(session: session, next: next,
                         pause: { session.rest?.togglePause(); TrainingEffortTiming.restChanged(in: &session); save() },
                         reset: { session.rest?.resetCountdown(); TrainingEffortTiming.restChanged(in: &session); save() },
+                        adjust: { seconds in TrainingRecovery.adjust(in: &session, by: seconds); save() },
                         advance: {
                             WorkoutRuntime.finishRest(&session)
                             controlsFocusID = next?.set.id
@@ -489,6 +498,10 @@ struct TrainingSessionView: View {
             .sheet(isPresented: $selectingExercise) {
                 ExercisePickerView { exercise in changeExercise(exercise); selectingExercise = false }
             }
+            .toolbar { ToolbarItemGroup(placement: .keyboard) {
+                Spacer(); Button("Fine") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+                    .accessibilityIdentifier("workout-keyboard-done")
+            } }
             .onDisappear { startTask?.cancel(); save() }
             .onChange(of: scenePhase) { _, phase in if phase != .active { save() } }
             .sheet(isPresented: $sharing) { if let export { TrainingReportPreview(url: export) } }
@@ -497,7 +510,10 @@ struct TrainingSessionView: View {
                     setOptionsSheet(exerciseIndex: location.exercise, setIndex: location.set)
                 }
             }
-            .onChange(of: session.exercises) { _, _ in if hasStarted { save() } }
+            .onChange(of: session.exercises) { previous, _ in
+                TrainingRecovery.extendForNewFailure(in: &session, previous: previous)
+                if hasStarted { save() }
+            }
             .onChange(of: session.notes) { _, _ in if hasStarted { save() } }
             .onChange(of: session.start) { _, _ in if hasStarted { save() } }
             .onChange(of: session.end) { _, _ in if hasStarted { save() } }
@@ -634,6 +650,12 @@ struct TrainingSessionView: View {
                 .accessibilityLabel("Opzioni esercizio")
                 .accessibilityIdentifier("exercise-options-\(exercise.id)")
             }
+            if !exercise.variantLabel.isEmpty { Text(exercise.variantLabel).font(.caption).foregroundStyle(PivotTheme.muted) }
+            if let role = TrainingIdentity.role(exercise), role != .strength {
+                Label(role == .warmup ? "Warm-up" : role == .activation ? "Attivazione" : "Mobilità", systemImage: "figure.flexibility")
+                    .font(.caption).foregroundStyle(PivotTheme.blue)
+                Text("Attività da completare · esclusa da PR, e1RM e tonnellaggio principale.").font(.caption2).foregroundStyle(PivotTheme.muted)
+            }
             let concerns = TrainingConcerns.active(for: exercise, in: store.data.training ?? .init())
             if let concern = concerns.first {
                 Button { reportingConcern = .init(concern) } label: {
@@ -655,11 +677,15 @@ struct TrainingSessionView: View {
                 Text("Hai già registrato delle serie: per conservare ciò che hai fatto, aggiungi il nuovo esercizio come extra.")
                     .font(.caption).foregroundStyle(PivotTheme.muted)
             }
-            if !exercise.coachNotes.isEmpty {
-                Label(exercise.coachNotes, systemImage: "quote.bubble.fill")
+            let coachNotes = TrainingCoachNotes.visible(exercise)
+            if !coachNotes.isEmpty {
+                Label(coachNotes, systemImage: "quote.bubble.fill")
                     .font(.caption).foregroundStyle(PivotTheme.accent)
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(PivotTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            }
+            if (exercise.prescribedSets ?? []).contains(where: { $0.targetRIR != nil || $0.targetRPE != nil }) {
+                DisclosureGroup("RIR e RPE · significato") { Text(TrainingRecovery.rirHelp); Text(TrainingRecovery.rpeHelp) }.font(.caption)
             }
             if let previous {
                 Text("Ultima volta · " + previous.sets.filter(\.done).map { TrainingReports.performance($0, exercise: previous.exercise) }.joined(separator: " · "))
@@ -687,9 +713,15 @@ struct TrainingSessionView: View {
             VStack(spacing: 6) {
                 ForEach(session.exercises[index].sets) { set in
                     if let setIndex = session.exercises[index].sets.firstIndex(where: { $0.id == set.id }) {
-                        workoutSetRow(exerciseIndex: index, setIndex: setIndex, exercise: exercise,
-                                      target: canEnterSeries ? TrainingSetEntry.target(for: setIndex, in: log) : nil,
-                                      previous: comparable[set.id], isActive: activeSetID == set.id)
+                        if let round = TrainingRound.containing(set, in: log) {
+                            if round.components.first?.id == set.id {
+                                heavySlowRound(round, exerciseIndex: index, exercise: exercise, comparable: comparable)
+                            }
+                        } else {
+                            workoutSetRow(exerciseIndex: index, setIndex: setIndex, exercise: exercise,
+                                          target: canEnterSeries ? TrainingSetEntry.target(for: setIndex, in: log) : nil,
+                                          previous: comparable[set.id], isActive: activeSetID == set.id)
+                        }
                     }
                 }
             }
@@ -717,6 +749,57 @@ struct TrainingSessionView: View {
             }.font(.caption.weight(.semibold))
         }
     }
+    private func heavySlowRound(_ round: TrainingRound, exerciseIndex: Int, exercise: TrainingExercise,
+                                comparable: [UUID: TrainingSet]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Heavy + Slow Drop · ROUND \(round.number)").font(.headline)
+            Text("Cambio di carico compreso nel round. Una sola conferma finale; ogni componente resta nello storico.")
+                .font(.caption).foregroundStyle(PivotTheme.muted)
+            ForEach(round.components) { component in
+                if let si = session.exercises[exerciseIndex].sets.firstIndex(where: { $0.id == component.id }) {
+                    Text(component.resolvedKind == .dropSet ? "SLOW DROP" : "HEAVY").font(.caption.bold())
+                    if exercise.separateSides == true {
+                        Picker("Lato eseguito", selection: Binding(get: { session.exercises[exerciseIndex].sets[si].actualSide }, set: { side in
+                            var set = session.exercises[exerciseIndex].sets[si]; set.actualSide = side
+                            if set.performedSide == .left { set.rightLoadKg = nil; set.rightReps = nil }
+                            if set.performedSide == .right { set.leftLoadKg = nil; set.leftReps = nil }
+                            session.exercises[exerciseIndex].sets[si] = set; sessionStructureChanged()
+                        })) {
+                            Text("Come prescritto").tag(TrainingExecutionSide?.none)
+                            Text("Sinistra").tag(TrainingExecutionSide?.some(.left))
+                            Text("Destra").tag(TrainingExecutionSide?.some(.right))
+                            Text("Entrambi").tag(TrainingExecutionSide?.some(.both))
+                        }.disabled(!hasStarted || component.isResolved || store.locked)
+                    }
+                    workoutSetRow(exerciseIndex: exerciseIndex, setIndex: si, exercise: exercise,
+                        target: TrainingSetEntry.target(for: si, in: session.exercises[exerciseIndex]),
+                        previous: comparable[component.id], isActive: false, roundComponent: true)
+                }
+            }
+            Menu("Aggiungi Slow Drop a questo round") {
+                if exercise.separateSides == true {
+                    Button("Sinistra") { addSlowDrop(round, side: .left, exerciseIndex: exerciseIndex) }
+                    Button("Destra") { addSlowDrop(round, side: .right, exerciseIndex: exerciseIndex) }
+                } else { Button("Bilaterale") { addSlowDrop(round, side: nil, exerciseIndex: exerciseIndex) } }
+            }.disabled(!hasStarted || store.locked || round.components.contains(where: \.isResolved))
+            Button {
+                let result = TrainingRound.complete(in: &session, exerciseIndex: exerciseIndex,
+                    setID: round.components[0].id, library: store.data.training)
+                guard result != .invalid else { message = "Completa carichi e reps di tutte le componenti prima di confermare il round."; return }
+                WorkoutRuntime.focusedSet[session.id] = nil; controlsFocusID = nil; revealedSetID = nil; save()
+            } label: { Label(round.completed ? "Riapri round" : "COMPLETA ROUND", systemImage: round.completed ? "checkmark.circle.fill" : "checkmark.circle") }
+                .buttonStyle(PivotPrimaryButton()).disabled(!hasStarted || store.locked || session.end != nil)
+                .accessibilityIdentifier("round-done-\(exercise.id)-\(round.number)")
+            Text("Recupero a fine round: " + TrainingEffortTiming.clock(TrainingRecovery.roundSeconds(round.components, exercise: exercise)))
+                .font(.caption)
+        }.padding(10).background(PivotTheme.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+    }
+    private func addSlowDrop(_ round: TrainingRound, side: TrainingSide?, exerciseIndex: Int) {
+        do {
+            try TrainingSessionAdjustments.addDrop(to: round.components[0].id, side: side, in: &session.exercises[exerciseIndex])
+            sessionStructureChanged(); save()
+        } catch { message = "Drop non aggiunto: il round è già registrato o non contiene un Heavy del lato scelto." }
+    }
     private func workoutSetColumnHeadings(_ exercise: TrainingExercise) -> some View {
         HStack(spacing: 6) {
             Text("SET").frame(width: 40)
@@ -736,7 +819,7 @@ struct TrainingSessionView: View {
         .padding(.horizontal, 6).accessibilityHidden(true)
     }
     private func workoutSetRow(exerciseIndex: Int, setIndex: Int, exercise: TrainingExercise,
-                               target: TrainingSetEntry.Target?, previous: TrainingSet?, isActive: Bool) -> some View {
+                               target: TrainingSetEntry.Target?, previous: TrainingSet?, isActive: Bool, roundComponent: Bool = false) -> some View {
         let set = session.exercises[exerciseIndex].sets[setIndex]
         let canRemove = canRemoveSet(exerciseIndex: exerciseIndex, setIndex: setIndex)
         let isRevealed = revealedSetID == set.id
@@ -776,7 +859,7 @@ struct TrainingSessionView: View {
                 if setIndex == 0, let suggestion = exercise.progressionRule?.suggestion(for: session.exercises[exerciseIndex]) {
                     Text(suggestion).font(.caption).foregroundStyle(PivotTheme.blue)
                 }
-                setFields(exerciseIndex: exerciseIndex, setIndex: setIndex, exercise: exercise, set: set)
+                setFields(exerciseIndex: exerciseIndex, setIndex: setIndex, exercise: exercise, set: set, showsCompletion: !roundComponent)
                 if isActive && !store.locked && !finishing {
                     quickSetEntry(exerciseIndex: exerciseIndex, setIndex: setIndex, target: target, previous: previous)
                 }
@@ -809,7 +892,7 @@ struct TrainingSessionView: View {
         .accessibilityIdentifier("set-row-\(exercise.id)-\(setIndex)")
         .accessibilityValue(isRecord ? "Record personale" : "")
     }
-    private func setFields(exerciseIndex: Int, setIndex: Int, exercise: TrainingExercise, set: TrainingSet) -> some View {
+    private func setFields(exerciseIndex: Int, setIndex: Int, exercise: TrainingExercise, set: TrainingSet, showsCompletion: Bool = true) -> some View {
         HStack(spacing: 6) {
             setTypeMenu(exerciseIndex: exerciseIndex, setIndex: setIndex)
                 .frame(width: 40).disabled(set.prescription != nil)
@@ -833,7 +916,7 @@ struct TrainingSessionView: View {
                 IntegerField(title: "Reps", value: $session.exercises[exerciseIndex].sets[setIndex].reps,
                              identifier: "reps-\(exercise.id)-\(setIndex)", compact: true).frame(maxWidth: .infinity)
             }
-            Button {
+            if showsCompletion { Button {
                 toggleSetCompletion(exerciseIndex: exerciseIndex, setIndex: setIndex, exercise: exercise)
             } label: {
                 Image(systemName: set.skipped == true ? "forward.end.fill" : "checkmark")
@@ -846,7 +929,7 @@ struct TrainingSessionView: View {
             .buttonStyle(.plain).disabled(!hasStarted || store.locked)
             .accessibilityLabel(set.skipped == true ? "Riapri serie \(setIndex + 1) non svolta" : set.done ? "Serie \(setIndex + 1) fatta" : "Conferma serie \(setIndex + 1)")
             .accessibilityValue(set.skipped == true ? "Non svolta" : set.done ? "Fatta" : "Da fare")
-            .accessibilityIdentifier("set-done-\(exercise.id)-\(setIndex)")
+            .accessibilityIdentifier("set-done-\(exercise.id)-\(setIndex)") }
             Button {
                 setOptionsError = nil
                 setOptions = WorkoutSetOptionsTarget(id: set.id)
@@ -952,13 +1035,13 @@ struct TrainingSessionView: View {
                             .textInputAutocapitalization(.characters)
                     }
                 }
-                if set.prescription == nil {
+                if set.prescription == nil || set.isResolved {
                     Section("Sforzo effettivo · opzionale") {
                         TrainingProgramSetEntry(set: $session.exercises[exerciseIndex].sets[setIndex], exercise: exercise)
                             .disabled(!hasStarted || store.locked || store.isRestoring || historicalEdit)
                     }
                 }
-                Section("Recupero · \(set.restSeconds ?? exercise.restSeconds) s") {
+                Section("Recupero · \(TrainingRecovery.normal(set, exercise: exercise)) s") {
                     IntegerField(title: "Secondi · 0 = nessuna pausa",
                                  value: $session.exercises[exerciseIndex].sets[setIndex].restSeconds,
                                  identifier: "rest-\(exercise.id)-\(setIndex)")
@@ -1171,7 +1254,7 @@ struct TrainingSessionView: View {
         let insertion = sets.firstIndex { $0.resolvedKind != .warmup } ?? sets.endIndex
         sets.insert(set, at: insertion)
         session.exercises[exerciseIndex].sets = TrainingSetTemplate.renumbered(sets)
-        save()
+        sessionStructureChanged(); save()
     }
     private func addWorkingSet(exerciseIndex: Int) {
         var sets = session.exercises[exerciseIndex].sets
@@ -1181,19 +1264,27 @@ struct TrainingSessionView: View {
                                 rightSeconds: previous?.rightSeconds, restSeconds: previous?.restSeconds,
                                 isAdditional: true))
         session.exercises[exerciseIndex].sets = TrainingSetTemplate.renumbered(sets)
-        save()
+        sessionStructureChanged(); save()
     }
     private func removeSet(exerciseIndex: Int, setIndex: Int) {
         guard canRemoveSet(exerciseIndex: exerciseIndex, setIndex: setIndex) else { return }
-        session.exercises[exerciseIndex].sets.remove(at: setIndex)
-        session.exercises[exerciseIndex].sets = TrainingSetTemplate.renumbered(session.exercises[exerciseIndex].sets)
-        save()
+        do { try TrainingSessionAdjustments.remove(at: setIndex, in: &session.exercises[exerciseIndex]) }
+        catch { message = "Questa componente non può essere rimossa: il round o la serie sono già registrati."; return }
+        sessionStructureChanged(); save()
+    }
+    private func sessionStructureChanged() {
+        controlsFocusID = nil; WorkoutRuntime.focusedSet[session.id] = nil
+        session.effortWindow = nil
+        if hasStarted {
+            TrainingEffortTiming.prepare(in: &session, library: store.data.training)
+            session.effortWindow?.eligibleForLearning = false
+        }
     }
     private func canRemoveSet(exerciseIndex: Int, setIndex: Int) -> Bool {
         guard session.exercises.indices.contains(exerciseIndex),
               session.exercises[exerciseIndex].sets.indices.contains(setIndex) else { return false }
         let log = session.exercises[exerciseIndex]
-        return TrainingSetTemplate.canRemove(log.sets, at: setIndex, prescribedWorkingSets: log.exercise.sets)
+        return hasStarted && !store.locked && !store.isRestoring && TrainingSessionAdjustments.canRemove(at: setIndex, in: log)
     }
     private func startWorkout() {
         guard !hasStarted, !starting, !store.locked, !removed else { return }

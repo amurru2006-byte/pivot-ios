@@ -40,7 +40,8 @@
     "PivotInteractionTests/testCameraSetupKeepsTheSeriesUnchangedAndWaitsForExplicitStart",
     "TrainingProgramInteractionTests",
     "RecoveryIncomeInteractionTests/testSharedWidgetViewTransitionsAtZeroAndOnlyCountsDelayAfterAllowance",
-    "TrainingProgramProtectionInteractionTests"
+    "TrainingProgramProtectionInteractionTests",
+    "TrainingStructuredProgrammingInteractionTests"
   ],
   "profile": [
     "HealthRefreshInteractionTests",
