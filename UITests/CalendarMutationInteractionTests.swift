@@ -32,7 +32,15 @@ final class CalendarMutationInteractionTests: XCTestCase {
     private func openCoach(_ app: XCUIApplication) { tap(app.buttons["open-pivot-coach"], app) }
     private func send(_ text: String, _ app: XCUIApplication, authorize: Bool = true) {
         let input = app.descendants(matching: .any)["coach-message-input"]
-        tap(input, app); input.typeText(text)
+        // The failed synthesized tap used the rounded field's (5,5) corner
+        // and never acquired focus. Keep the viewport/hittability guards and
+        // perform one real center touch, then wait for the keyboard to appear.
+        scrollControlIntoView(input, in: app, maxSwipes: 20)
+        XCTAssertTrue(input.exists); XCTAssertTrue(input.isEnabled)
+        XCTAssertTrue(app.frame.contains(input.frame)); XCTAssertTrue(input.isHittable)
+        input.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        input.typeText(text)
         let done = app.buttons["pivot-keyboard-done"]
         XCTAssertTrue(done.waitForExistence(timeout: 5)); XCTAssertEqual(app.buttons.matching(identifier: "pivot-keyboard-done").count, 1); done.tap()
         tap(app.buttons["coach-send"], app)

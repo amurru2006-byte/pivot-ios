@@ -1,6 +1,7 @@
 import XCTest
 
 final class TrainingProgramProtectionInteractionTests: XCTestCase {
+    override func tearDown() { attachFailureDiagnostics(name); super.tearDown() }
     private func reveal(_ element: XCUIElement, in app: XCUIApplication, up: Bool = true) {
         for _ in 0..<24 {
             if element.isHittable { break }
@@ -19,7 +20,7 @@ final class TrainingProgramProtectionInteractionTests: XCTestCase {
         let setup = app.buttons["program-protection-fixture"]; reveal(setup, in: app); setup.tap()
         reveal(app.staticTexts["Protezione pronta"], in: app)
         XCTAssertTrue(app.staticTexts["Protezione pronta"].waitForExistence(timeout: 12))
-        let activate = app.buttons["Usa questo programma"]; reveal(activate, in: app); activate.tap()
+        let activate = app.buttons["Usa questo programma"]; reveal(activate, in: app, up: false); activate.tap()
         reveal(app.staticTexts["Programma attivo · V2"], in: app, up: false)
         XCTAssertTrue(app.staticTexts["Programma attivo · V2"].waitForExistence(timeout: 8))
         return app
