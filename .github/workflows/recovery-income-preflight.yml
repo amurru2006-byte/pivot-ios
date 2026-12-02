@@ -66,15 +66,15 @@ jobs:
           retention-days: 7
           if-no-files-found: error
   ui:
-    # Finish the two short native gates before requesting the long UI runners.
-    # This bounds simultaneous ARM demand to two without dropping any gate.
+    # Finish both native gates before requesting the long UI runners.
+    # Keep every case and the same two-shard limit.
     needs: [core, document-native, eventkit-roundtrip]
-    # macOS 26 failed to acquire both Profile and its EventKit prerequisite.
-    # Route the complete simulator chain to standard macOS 15 Apple Silicon;
-    # its published inventory includes Xcode 26.3 and iOS 26.2 simulators.
-    # select_simulator.py still requires a real available iPhone on iOS 26+.
+    # ARM capacity cancelled unacquired jobs in two revisions (zero steps).
+    # Use standard Intel runners; the official inventory lists Xcode 26.3
+    # and iOS 26.2 iPhones, and the pinned LLM supports x86_64 simulators.
+    # select_simulator.py still requires an available iPhone on iOS 26+.
     # Keep every case, exact-once gate and timeout; no larger/paid runner.
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 180
     strategy:
       fail-fast: false
@@ -218,7 +218,7 @@ jobs:
           if-no-files-found: ignore
   document-native:
     needs: core
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -248,7 +248,7 @@ jobs:
           if-no-files-found: error
   eventkit-roundtrip:
     needs: core
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
