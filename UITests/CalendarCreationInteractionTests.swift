@@ -55,9 +55,23 @@ final class CalendarCreationInteractionTests: XCTestCase {
         shot("calendar-native-editor-before-travel", app)
         tap(app.buttons["creation-travel-open"], app)
         let origin = app.textFields["creation-travel-origin"]
-        tap(origin, app); origin.typeText("Partenza QA"); done("creation-travel-keyboard-done", app)
+        // The failure screenshot showed an empty origin before confirmation.
+        // Focus the real text region once and acknowledge the exact binding
+        // value before dismissing the keyboard; never retype or fill a fixture.
+        scrollControlIntoView(origin, in: app, maxSwipes: 20)
+        XCTAssertTrue(origin.isEnabled); XCTAssertTrue(origin.isHittable)
+        XCTAssertTrue(app.frame.contains(origin.frame))
+        origin.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        origin.typeText("Partenza QA")
+        let enteredOrigin = expectation(for: NSPredicate(format: "value == %@", "Partenza QA"), evaluatedWith: origin)
+        wait(for: [enteredOrigin], timeout: 8)
+        XCTAssertEqual(origin.value as? String, "Partenza QA")
+        done("creation-travel-keyboard-done", app)
+        XCTAssertEqual(origin.value as? String, "Partenza QA")
         tap(app.buttons["creation-travel-minutes-30"], app)
         tapVisibleSwitchOnce(app.switches["creation-travel-separate"], to: true, in: app)
+        XCTAssertEqual(origin.value as? String, "Partenza QA")
         shot("calendar-native-travel-manual-selection", app)
         app.buttons["creation-travel-done"].tap()
         XCTAssertTrue(app.staticTexts["creation-travel-preview"].waitForExistence(timeout: 8))

@@ -81,8 +81,8 @@ jobs:
       # Limit UI runner fan-out; every shard, assertion and timeout is unchanged.
       max-parallel: 2
       matrix:
-        # Schedule the previously unexecuted shard first.
-        shard: [profile, finance, workout, pairing]
+        # Exercise the affected native travel path first; every shard remains.
+        shard: [workout, finance, profile, pairing]
     steps:
       - uses: actions/checkout@v4
       - name: Prepara Xcode, progetto e unica macro approvata
