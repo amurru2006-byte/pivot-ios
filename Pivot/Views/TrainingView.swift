@@ -1276,7 +1276,7 @@ struct TrainingSessionView: View {
         controlsFocusID = nil; WorkoutRuntime.focusedSet[session.id] = nil
         session.effortWindow = nil
         if hasStarted {
-            TrainingEffortTiming.prepare(in: &session, library: store.data.training)
+            TrainingEffortTiming.prepare(in: &session, library: store.data.training, now: Date())
             session.effortWindow?.eligibleForLearning = false
         }
     }
