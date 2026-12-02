@@ -74,6 +74,14 @@ final class TrainingStructuredProgrammingTests: XCTestCase {
         let set = s.exercises[0].sets[0], e = s.exercises[0].exercise
         XCTAssertNotNil(TrainingRecovery.message(set, exercise: e)); XCTAssertEqual(TrainingRecovery.seconds(set, exercise: e), 90)
         XCTAssertEqual(set.kg, 29); XCTAssertFalse(set.reachesFailure)
+        var effort = set
+        effort.prescription?.targetRIR = nil; effort.prescription?.targetRIRMax = nil
+        effort.prescription?.targetRPE = 6; effort.prescription?.targetRPEMax = 8
+        effort.actualRIR = nil; effort.actualRPE = 7
+        XCTAssertNil(TrainingRecovery.message(effort, exercise: e))
+        effort.actualRPE = 9
+        XCTAssertNotNil(TrainingRecovery.message(effort, exercise: e))
+        XCTAssertEqual(TrainingRecovery.seconds(effort, exercise: e), 90)
     }
     func testOneRoundActionSavesEveryComponentAndStarts150OnlyAtEnd() throws {
         var lib = try library(program(.round)); var s = try session(lib); fill(&s)

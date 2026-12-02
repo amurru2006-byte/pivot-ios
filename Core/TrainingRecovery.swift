@@ -30,7 +30,7 @@ enum TrainingRecovery {
         }
         let p = set.prescription
         let rirExcess = p?.targetRIR.map { target in set.actualRIR.map { $0 + 1 <= target } ?? false } ?? false
-        let rpeExcess = p?.targetRPE.map { target in set.actualRPE.map { $0 >= target + 1 } ?? false } ?? false
+        let rpeExcess = (p?.targetRPEMax ?? p?.targetRPE).map { target in set.actualRPE.map { $0 >= target + 1 } ?? false } ?? false
         return rirExcess || rpeExcess ? "Sforzo superiore al target. Recupero consigliato più lungo." : nil
     }
     static func roundSeconds(_ members: [TrainingSet], exercise: TrainingExercise) -> Int {
