@@ -204,6 +204,7 @@ struct TrainingProgramPanel: View {
                 }.accessibilityIdentifier("training-program-week")
                 Button("Modifica settimane e prescrizioni") { editing = true }.disabled(store.locked)
                 NavigationLink("Aggiorna prescrizioni da patch") { TrainingProgramPatchView(planID: plan.id) }
+                    .accessibilityIdentifier("training-program-open-patch")
                 NavigationLink("Riepilogo completo del programma") { TrainingProgramReview(program: program) }
                 Button("Esporta PDF programma V2") {
                     do {

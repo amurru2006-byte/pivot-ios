@@ -25,7 +25,7 @@ final class TrainingStructuredProgrammingInteractionTests: XCTestCase {
         let begin = app.buttons["Inizia allenamento"]; reveal(begin, app, up: false); begin.tap()
         XCTAssertTrue(app.staticTexts["Allenamento in corso"].waitForExistence(timeout: 12))
     }
-    private func enter(_ value: String, _ field: XCUIElement, _ app: XCUIApplication, doneID: String = "workout-keyboard-done") {
+    private func enter(_ value: String, _ field: XCUIElement, _ app: XCUIApplication, doneID: String = "pivot-keyboard-done") {
         reveal(field, app); XCTAssertTrue(field.isEnabled); XCTAssertTrue(app.frame.contains(field.frame))
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
@@ -68,7 +68,11 @@ final class TrainingStructuredProgrammingInteractionTests: XCTestCase {
     func testPatchRequiresPreviewAndConfirmationAndKeepsStartedW1Snapshot() {
         let app = prepare(); start(app)
         app.navigationBars["Allenamento"].buttons.element(boundBy: 0).tap()
-        let open = app.buttons["Aggiorna prescrizioni da patch"]; reveal(open, app, up: false); open.tap()
+        XCTAssertTrue(app.navigationBars["Palestra"].waitForExistence(timeout: 12))
+        let open = app.buttons["training-program-open-patch"]
+        scrollControlIntoView(open, in: app)
+        open.tap()
+        XCTAssertTrue(app.navigationBars["Patch del programma"].waitForExistence(timeout: 12))
         let program = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "programID: ")).firstMatch
         let version = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "baseProgramVersion: ")).firstMatch
         XCTAssertTrue(program.waitForExistence(timeout: 8)); XCTAssertTrue(version.exists)

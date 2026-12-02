@@ -498,10 +498,6 @@ struct TrainingSessionView: View {
             .sheet(isPresented: $selectingExercise) {
                 ExercisePickerView { exercise in changeExercise(exercise); selectingExercise = false }
             }
-            .toolbar { ToolbarItemGroup(placement: .keyboard) {
-                Spacer(); Button("Fine") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
-                    .accessibilityIdentifier("workout-keyboard-done")
-            } }
             .onDisappear { startTask?.cancel(); save() }
             .onChange(of: scenePhase) { _, phase in if phase != .active { save() } }
             .sheet(isPresented: $sharing) { if let export { TrainingReportPreview(url: export) } }

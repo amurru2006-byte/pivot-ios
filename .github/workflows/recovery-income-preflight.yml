@@ -67,7 +67,7 @@ jobs:
           if-no-files-found: error
   ui:
     # Finish both native gates before requesting the long UI runners.
-    # Keep every case and the same two-shard limit.
+    # Keep every case on its own standard runner.
     needs: [core, document-native, eventkit-roundtrip]
     # ARM capacity cancelled unacquired jobs in two revisions (zero steps).
     # Use standard Intel runners; the official inventory lists Xcode 26.3
@@ -78,8 +78,8 @@ jobs:
     timeout-minutes: 180
     strategy:
       fail-fast: false
-      # Limit UI runner fan-out; every shard, assertion and timeout is unchanged.
-      max-parallel: 2
+      # Run all four independent shards concurrently on standard Intel hosts.
+      max-parallel: 4
       matrix:
         # Exercise the affected native travel path first; every shard remains.
         shard: [workout, finance, profile, pairing]
