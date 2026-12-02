@@ -194,12 +194,15 @@ final class OnlineCoachInteractionTests: XCTestCase {
         let approve = app.buttons["coach-online-approve"]
         XCTAssertTrue(approve.waitForExistence(timeout: 12)); scrollControlIntoView(approve, in: app); approve.tap()
         let counter = app.staticTexts["coach-online-fixture-requests"]
+        XCTAssertTrue(approve.waitForNonExistence(timeout: 12))
+        scrollControlIntoView(counter, in: app)
         let first = expectation(for: NSPredicate(format: "label == %@", "Richieste sintetiche: 1"), evaluatedWith: counter)
         wait(for: [first], timeout: 12)
         scrollControlIntoView(input, in: app, maxSwipes: 12)
         input.tap(); input.typeText(" e cucinare")
         if app.buttons["Fine"].waitForExistence(timeout: 3) { app.buttons["Fine"].tap() }
         scrollControlIntoView(send, in: app); send.tap()
+        scrollControlIntoView(counter, in: app)
         let second = expectation(for: NSPredicate(format: "label == %@", "Richieste sintetiche: 2"), evaluatedWith: counter)
         wait(for: [second], timeout: 12)
         XCTAssertFalse(approve.exists)
@@ -261,6 +264,8 @@ final class OnlineCoachInteractionTests: XCTestCase {
         let approve = app.buttons["coach-online-approve"]
         XCTAssertTrue(approve.waitForExistence(timeout: 12)); scrollControlIntoView(approve, in: app); approve.tap()
         // Only explicit approval reaches the synthetic provider. Never a network call.
+        XCTAssertTrue(approve.waitForNonExistence(timeout: 12))
+        scrollControlIntoView(app.staticTexts["coach-online-error"], in: app)
         XCTAssertTrue(app.staticTexts["coach-online-error"].waitForExistence(timeout: 8))
         XCTAssertEqual(input.value as? String, "Dopo cena, contattami a prova@example.test")
     }

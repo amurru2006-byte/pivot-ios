@@ -2,13 +2,15 @@ import XCTest
 
 final class TrainingStructuredProgrammingInteractionTests: XCTestCase {
     override func tearDown() { attachFailureDiagnostics(name); super.tearDown() }
-    private func reveal(_ element: XCUIElement, _ app: XCUIApplication, up: Bool = true) {
-        for _ in 0..<45 {
-            if element.isHittable { break }
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: up ? -150 : 150)))
-        }
+    private func reveal(_ element: XCUIElement, _ app: XCUIApplication) {
+        scrollControlIntoView(element, in: app, maxSwipes: 24)
         XCTAssertTrue(element.isHittable, app.debugDescription)
+        if app.navigationBars["Allenamento"].exists {
+            let bar = app.descendants(matching: .any)["workout-recovery-bar"].firstMatch
+            if bar.exists, bar.frame.intersects(app.frame) {
+                XCTAssertLessThanOrEqual(element.frame.maxY, bar.frame.minY - 8, app.debugDescription)
+            }
+        }
     }
     private func prepare() -> XCUIApplication {
         continueAfterFailure = false
@@ -21,8 +23,8 @@ final class TrainingStructuredProgrammingInteractionTests: XCTestCase {
         return app
     }
     private func start(_ app: XCUIApplication) {
-        let day = app.buttons["workout-day-structured-w1-day"]; reveal(day, app, up: false); day.tap()
-        let begin = app.buttons["Inizia allenamento"]; reveal(begin, app, up: false); begin.tap()
+        let day = app.buttons["workout-day-structured-w1-day"]; reveal(day, app); day.tap()
+        let begin = app.buttons["Inizia allenamento"]; reveal(begin, app); begin.tap()
         XCTAssertTrue(app.staticTexts["Allenamento in corso"].waitForExistence(timeout: 12))
     }
     private func enter(_ value: String, _ field: XCUIElement, _ app: XCUIApplication, doneID: String = "pivot-keyboard-done") {
@@ -91,7 +93,9 @@ final class TrainingStructuredProgrammingInteractionTests: XCTestCase {
     func testRemovingPrescribedWarmupAndAddingExtraKeepsOriginalSnapshot() {
         let app = prepare(); start(app)
         let row = app.otherElements["set-row-squat-row-0"]; reveal(row, app)
-        row.swipeLeft()
+        let leftSwipeStart = row.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.25))
+        let leftSwipeEnd = row.coordinate(withNormalizedOffset: CGVector(dx: 0.20, dy: 0.25))
+        leftSwipeStart.press(forDuration: 0.05, thenDragTo: leftSwipeEnd)
         let remove = app.buttons["delete-set-squat-row-0"]; XCTAssertTrue(remove.waitForExistence(timeout: 8)); remove.tap()
         let add = app.buttons["add-set-squat-row"]; reveal(add, app); add.tap()
         let warm = app.buttons["add-warmup-squat-row"]; XCTAssertTrue(warm.waitForExistence(timeout: 8)); warm.tap()

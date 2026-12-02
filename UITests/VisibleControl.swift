@@ -23,11 +23,17 @@ extension XCTestCase {
             while let node = pending.popLast() { nodes.append(node); pending.append(contentsOf: node.children) }
             return nodes
         }
-        let locateInApp = useAppCoordinates || snapshot.identifier == "backup-password-saved"
+        // These controls remained in their initial state after a single tap.
+        // On these rows perform one native thumb drag, with the same checks.
+        let recordedSwitch = ["backup-password-saved", "history-paid-confirmation", "concern-resolved",
+                              "creation-all-day"].contains(snapshot.identifier)
+            || snapshot.identifier.hasPrefix("coach-document-select-")
+        let dragNativeThumb = blockingAlert == nil && recordedSwitch
+        let locateInApp = useAppCoordinates || dragNativeThumb || snapshot.identifier == "backup-password-saved"
         let thumb: CGRect
         if locateInApp {
-            // The routing Form and backup acknowledgement expose a separate
-            // native switch in the full hierarchy. Resolve it before tapping.
+            // Resolve the native switch in the full app hierarchy before
+            // interacting with its thumb.
             guard let appSnapshot = try? app.snapshot() else {
                 XCTFail("Cannot capture the visible switch hierarchy", file: file, line: line); return
             }
@@ -38,7 +44,8 @@ extension XCTestCase {
             guard wrappers.count == 1,
                   let native = flattened(wrappers[0]).filter({
                       $0.elementType == .switch && $0.frame.width > 0 && $0.frame.height > 0
-                          && snapshot.frame.contains($0.frame)
+                          && (snapshot.frame.contains($0.frame) || (dragNativeThumb && snapshot.frame.contains(
+                              CGPoint(x: $0.frame.midX, y: $0.frame.midY))))
                   }).min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height })?.frame,
                   native.width <= native.height * 3,
                   snapshot.frame.width > 0, snapshot.frame.height > 0 else {
@@ -70,12 +77,20 @@ extension XCTestCase {
             guard screen.contains(thumb) else {
                 XCTFail("Native switch must be inside the current app viewport", file: file, line: line); return
             }
-            // Touch the knob on its current side of the native switch track.
-            // The track center can be near the edge of the knob.
-            let knobInset = min(thumb.width / 2, thumb.height * 0.75)
-            let x = enabled ? thumb.minX + knobInset : thumb.maxX - knobInset
-            app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: x - screen.minX, dy: thumb.midY - screen.minY)).tap()
+            let leadingX = thumb.minX + knobInset
+            let trailingX = thumb.maxX - knobInset
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            let start = origin.withOffset(CGVector(dx: currentKnobX - screen.minX, dy: thumb.midY - screen.minY))
+            if dragNativeThumb {
+                let destinationX = enabled ? trailingX : leadingX
+                guard leadingX < trailingX, snapshot.frame.contains(CGPoint(x: destinationX, y: thumb.midY)) else {
+                    XCTFail("Switch track must contain a distinct destination", file: file, line: line); return
+                }
+                let destination = origin.withOffset(CGVector(dx: destinationX - screen.minX, dy: thumb.midY - screen.minY))
+                start.press(forDuration: 0.1, thenDragTo: destination)
+            } else {
+                start.tap()
+            }
         } else {
             element.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy)).tap()
         }
