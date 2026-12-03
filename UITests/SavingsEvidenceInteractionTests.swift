@@ -9,26 +9,18 @@ final class SavingsEvidenceInteractionTests: XCTestCase {
         let control = app.switches[id]
         scrollControlIntoView(control, in: app)
         XCTAssertEqual(control.value as? String, "0")
-        // The recorded tap reached the visible off thumb but did not change
-        // state. Use one explicit native thumb slide, never a repeated tap.
+        // A horizontal drag can close the forecast screen. Touch the
+        // narrow native switch once and keep the original state checks.
         let native = control.descendants(matching: .switch).firstMatch
         scrollControlIntoView(native, in: app)
         XCTAssertTrue(native.isEnabled); XCTAssertTrue(native.isHittable)
         XCTAssertEqual(native.value as? String, "0")
-        let frame = native.frame, wrapper = control.frame
-        let inset = min(frame.width / 2, frame.height * 0.75)
-        let from = CGPoint(x: frame.minX + inset, y: frame.midY)
-        let to = CGPoint(x: frame.maxX - inset, y: frame.midY)
-        XCTAssertTrue(app.frame.contains(frame)); XCTAssertTrue(wrapper.contains(from)); XCTAssertTrue(wrapper.contains(to))
-        let start = native.coordinate(withNormalizedOffset: CGVector(dx: inset / frame.width, dy: 0.5))
-        let end = native.coordinate(withNormalizedOffset: CGVector(dx: 1 - inset / frame.width, dy: 0.5))
-        if id == "evidence-expenses" {
-            // Target the narrow native switch directly. A stationary thumb
-            // press left this switch off on the visible evidence screen.
-            native.tap()
-        } else {
-            start.press(forDuration: 0.1, thenDragTo: end)
-        }
+        let frame = native.frame
+        XCTAssertTrue(app.frame.contains(frame))
+        XCTAssertLessThan(frame.width, control.frame.width)
+        XCTAssertTrue(control.frame.contains(CGPoint(x: frame.midX, y: frame.midY)))
+        native.tap()
+        XCTAssertTrue(app.navigationBars["Stima dai guadagni"].exists)
         let changed = expectation(for: NSPredicate(format: "value == %@", "1"), evaluatedWith: control)
         wait(for: [changed], timeout: 8)
         XCTAssertEqual(control.value as? String, "1")

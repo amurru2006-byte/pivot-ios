@@ -97,7 +97,24 @@ extension XCTestCase {
             let trailingX = thumb.maxX - knobInset
             let origin = app.coordinate(withNormalizedOffset: .zero)
             let start = origin.withOffset(CGVector(dx: currentKnobX - screen.minX, dy: thumb.midY - screen.minY))
-            if tapSnapshotSwitch {
+            if tapSnapshotSwitch && snapshot.identifier == "concern-resolved" {
+                // Use the live native target for this moving scroll row. Its
+                // element-relative coordinate tracks the frame at touch time.
+                let native = element.switches.firstMatch
+                guard native.exists, native.isEnabled, native.isHittable,
+                      native.value as? String == before, element.isHittable,
+                      element.value as? String == before else {
+                    XCTFail("Concern switch is not ready to receive a touch", file: file, line: line); return
+                }
+                let frame = native.frame, wrapper = element.frame
+                let center = CGPoint(x: frame.midX, y: frame.midY)
+                guard frame.width > 0, frame.height > 0, frame.width < wrapper.width,
+                      frame.width <= frame.height * 3, center.x.isFinite, center.y.isFinite,
+                      app.frame.contains(frame), wrapper.contains(center) else {
+                    XCTFail("Concern switch is outside its visible row", file: file, line: line); return
+                }
+                native.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            } else if tapSnapshotSwitch {
                 // The live nested AX query did not consistently resolve the
                 // same switch as the app snapshot. Touch its verified center
                 // once, using that snapshot and the live, hittable wrapper.
