@@ -27,8 +27,9 @@ extension XCTestCase {
         // On these rows perform one native thumb drag, with the same checks.
         let recordedSwitch = ["history-paid-confirmation",
                               "creation-all-day"].contains(snapshot.identifier)
-        let tapLiveNativeSwitch = blockingAlert == nil
-            && ["concern-resolved", "backup-password-saved"].contains(snapshot.identifier)
+        let tapLiveNativeSwitch = (blockingAlert == nil
+            && ["concern-resolved", "backup-password-saved"].contains(snapshot.identifier))
+            || (blockingAlert != nil && snapshot.identifier == "client-active-toggle")
         let tapSnapshotSwitch = tapLiveNativeSwitch || (blockingAlert == nil
             && (snapshot.identifier.hasPrefix("coach-document-select-")
                 || snapshot.identifier.hasPrefix("coach-document-proposal-select-")))

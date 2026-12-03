@@ -582,7 +582,13 @@ final class PivotInteractionTests: XCTestCase {
         XCTAssertLessThanOrEqual(summary.frame.height, 330, "Il riepilogo deve restare compatto, senza lo spazio vuoto richiesto dal grafico")
         XCTAssertLessThanOrEqual(carousel.frame.height, 330, "Anche il carosello deve restringersi, non solo la scheda al suo interno")
         XCTAssertFalse(app.descendants(matching: .any)["income-chart-title"].firstMatch.exists, "VoiceOver non deve leggere le pagine fuori schermo")
-        carousel.swipeLeft()
+        // Use the visible body of the carousel and wait for paging to settle.
+        // This performs one horizontal gesture and still requires Salvadanaio.
+        XCTAssertTrue(app.frame.contains(carousel.frame))
+        let swipeStart = carousel.coordinate(withNormalizedOffset: CGVector(dx: 0.84, dy: 0.5))
+        let swipeEnd = carousel.coordinate(withNormalizedOffset: CGVector(dx: 0.16, dy: 0.5))
+        swipeStart.press(forDuration: 0.08, thenDragTo: swipeEnd)
+        XCTAssertTrue(app.buttons["income-page-2"].wait(for: \.isSelected, toEqual: true, timeout: 8))
         XCTAssertTrue(app.buttons["income-page-2"].isSelected, "Il primo swipe deve aprire il Salvadanaio")
         XCTAssertTrue(app.buttons["savings-create-goal"].waitForExistence(timeout: 5))
         carousel.swipeLeft()
