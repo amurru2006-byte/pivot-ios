@@ -72,9 +72,9 @@ final class OnlineCoachSetupInteractionTests: XCTestCase {
         scrollControlIntoView(consent, in: app)
         XCTAssertTrue(consent.isHittable)
         XCTAssertEqual(consent.value as? String, "0")
-        // SwiftUI exposes a long label and the trailing native switch as one
-        // row. Tap the visible knob, not the centre of the multiline label.
-        consent.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        // Resolve the native child instead of deriving the touch from the
+        // width of the wrapped consent text and switch together.
+        tapVisibleSwitchOnce(consent, to: true, in: app, useAppCoordinates: true, touchCurrentKnob: true)
         let consentChanged = expectation(for: NSPredicate(format: "value == %@", "1"), evaluatedWith: consent)
         wait(for: [consentChanged], timeout: 5)
         let save = app.buttons["online-coach-save"]

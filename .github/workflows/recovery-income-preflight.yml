@@ -69,17 +69,16 @@ jobs:
     # Finish both native gates before requesting the long UI runners.
     # Keep every case on its own standard runner.
     needs: [core, document-native, eventkit-roundtrip]
-    # ARM capacity cancelled unacquired jobs in two revisions (zero steps).
-    # Use standard Intel runners; the official inventory lists Xcode 26.3
-    # and iOS 26.2 iPhones, and the pinned LLM supports x86_64 simulators.
+    # Intel UI hosts had runner disconnects, bundle-load failures and
+    # simulator launch errors. Keep the two completed native gates on Intel
+    # and use standard ARM hosts for the long simulator UI jobs.
     # select_simulator.py still requires an available iPhone on iOS 26+.
-    # Keep every case, exact-once gate and timeout; no larger/paid runner.
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 180
     strategy:
       fail-fast: false
-      # Run all four independent shards concurrently on standard Intel hosts.
-      max-parallel: 4
+      # Limit simultaneous ARM demand while retaining all four shards.
+      max-parallel: 2
       matrix:
         # Exercise the affected native travel path first; every shard remains.
         shard: [workout, finance, profile, pairing]

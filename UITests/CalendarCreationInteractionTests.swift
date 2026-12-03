@@ -51,7 +51,15 @@ final class CalendarCreationInteractionTests: XCTestCase {
     func testNativeEditorManualJourneySurvivesRelaunchAndCreatesExactlyTwoAfterConfirmation() {
         let app = launch()
         let location = app.textFields["creation-location"]
-        tap(location, app); location.typeText("Destinazione QA"); done("coach-draft-keyboard-done", app)
+        scrollControlIntoView(location, in: app, maxSwipes: 20)
+        XCTAssertTrue(location.isEnabled); XCTAssertTrue(app.frame.contains(location.frame))
+        location.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        location.typeText("Destinazione QA")
+        let enteredLocation = expectation(for: NSPredicate(format: "value == %@", "Destinazione QA"), evaluatedWith: location)
+        wait(for: [enteredLocation], timeout: 12)
+        XCTAssertEqual(location.value as? String, "Destinazione QA")
+        if app.keyboards.firstMatch.exists { done("coach-draft-keyboard-done", app) }
         shot("calendar-native-editor-before-travel", app)
         tap(app.buttons["creation-travel-open"], app)
         let origin = app.textFields["creation-travel-origin"]

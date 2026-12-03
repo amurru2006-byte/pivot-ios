@@ -28,12 +28,14 @@ extension XCTestCase {
         let recordedSwitch = ["backup-password-saved", "history-paid-confirmation", "concern-resolved",
                               "creation-all-day"].contains(snapshot.identifier)
             || snapshot.identifier.hasPrefix("coach-document-select-")
-        let pressNativeThumb = blockingAlert == nil
-            && (["backup-password-saved", "client-active-toggle"].contains(snapshot.identifier)
+        let activateNativeSwitch = blockingAlert == nil
+            && (["online-coach-consent", "creation-all-day", "concern-resolved"].contains(snapshot.identifier)
                 || snapshot.identifier.hasPrefix("coach-document-select-")
                 || snapshot.identifier.hasPrefix("coach-document-proposal-select-"))
-        let dragNativeThumb = blockingAlert == nil && recordedSwitch && !pressNativeThumb
-        let locateInApp = useAppCoordinates || dragNativeThumb || pressNativeThumb
+        let pressNativeThumb = blockingAlert == nil
+            && ["backup-password-saved", "client-active-toggle"].contains(snapshot.identifier)
+        let dragNativeThumb = blockingAlert == nil && recordedSwitch && !pressNativeThumb && !activateNativeSwitch
+        let locateInApp = useAppCoordinates || dragNativeThumb || pressNativeThumb || activateNativeSwitch
             || snapshot.identifier == "backup-password-saved"
         let thumb: CGRect
         if locateInApp {
@@ -49,7 +51,7 @@ extension XCTestCase {
             guard wrappers.count == 1,
                   let native = flattened(wrappers[0]).filter({
                       $0.elementType == .switch && $0.frame.width > 0 && $0.frame.height > 0
-                          && (snapshot.frame.contains($0.frame) || ((dragNativeThumb || pressNativeThumb) && snapshot.frame.contains(
+                          && (snapshot.frame.contains($0.frame) || ((dragNativeThumb || pressNativeThumb || activateNativeSwitch) && snapshot.frame.contains(
                               CGPoint(x: $0.frame.midX, y: $0.frame.midY))))
                   }).min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height })?.frame,
                   native.width <= native.height * 3,
@@ -86,7 +88,16 @@ extension XCTestCase {
             let trailingX = thumb.maxX - knobInset
             let origin = app.coordinate(withNormalizedOffset: .zero)
             let start = origin.withOffset(CGVector(dx: currentKnobX - screen.minX, dy: thumb.midY - screen.minY))
-            if dragNativeThumb {
+            if activateNativeSwitch {
+                // Use the narrow native switch as the target rather than a
+                // point inferred from its wider SwiftUI accessibility row.
+                let native = element.descendants(matching: .switch).firstMatch
+                guard native.exists, native.frame == thumb, native.isEnabled, native.isHittable,
+                      native.value as? String == before else {
+                    XCTFail("Native switch changed or is not visible", file: file, line: line); return
+                }
+                native.tap()
+            } else if dragNativeThumb {
                 let destinationX = enabled ? trailingX : leadingX
                 guard leadingX < trailingX, snapshot.frame.contains(CGPoint(x: destinationX, y: thumb.midY)) else {
                     XCTFail("Switch track must contain a distinct destination", file: file, line: line); return

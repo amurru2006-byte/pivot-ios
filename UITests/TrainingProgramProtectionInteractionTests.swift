@@ -40,8 +40,7 @@ final class TrainingProgramProtectionInteractionTests: XCTestCase {
         // The focused TextField can expose a truncated accessibility value.
         // The section header displays the same edited binding in full.
         let nameHeader = app.staticTexts["Mercoledì calibrato TEST"]
-        let typed = expectation(for: NSPredicate(format: "label == %@", "Mercoledì calibrato TEST"), evaluatedWith: nameHeader)
-        wait(for: [typed], timeout: 8)
+        XCTAssertTrue(nameHeader.waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertEqual(nameHeader.label, "Mercoledì calibrato TEST")
         app.navigationBars["Programma multi-settimana"].buttons["Salva"].tap()
         app.terminate(); app.launch()
