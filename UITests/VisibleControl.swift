@@ -25,15 +25,17 @@ extension XCTestCase {
         }
         // These controls remained in their initial state after a single tap.
         // On these rows perform one native thumb drag, with the same checks.
-        let recordedSwitch = ["backup-password-saved", "history-paid-confirmation",
+        let recordedSwitch = ["history-paid-confirmation",
                               "creation-all-day"].contains(snapshot.identifier)
-        let tapSnapshotSwitch = blockingAlert == nil
-            && (snapshot.identifier == "concern-resolved" || snapshot.identifier.hasPrefix("coach-document-select-")
-                || snapshot.identifier.hasPrefix("coach-document-proposal-select-"))
+        let tapLiveNativeSwitch = blockingAlert == nil
+            && ["concern-resolved", "backup-password-saved"].contains(snapshot.identifier)
+        let tapSnapshotSwitch = tapLiveNativeSwitch || (blockingAlert == nil
+            && (snapshot.identifier.hasPrefix("coach-document-select-")
+                || snapshot.identifier.hasPrefix("coach-document-proposal-select-")))
         let activateNativeSwitch = blockingAlert == nil
             && ["online-coach-consent", "creation-all-day"].contains(snapshot.identifier)
         let pressNativeThumb = blockingAlert == nil
-            && ["backup-password-saved", "client-active-toggle"].contains(snapshot.identifier)
+            && snapshot.identifier == "client-active-toggle"
         let dragNativeThumb = blockingAlert == nil && recordedSwitch && !pressNativeThumb && !activateNativeSwitch
         let locateInApp = useAppCoordinates || dragNativeThumb || pressNativeThumb || activateNativeSwitch
             || tapSnapshotSwitch || snapshot.identifier == "backup-password-saved"
@@ -97,23 +99,27 @@ extension XCTestCase {
             let trailingX = thumb.maxX - knobInset
             let origin = app.coordinate(withNormalizedOffset: .zero)
             let start = origin.withOffset(CGVector(dx: currentKnobX - screen.minX, dy: thumb.midY - screen.minY))
-            if tapSnapshotSwitch && snapshot.identifier == "concern-resolved" {
+            if tapLiveNativeSwitch {
                 // Use the live native target for this moving scroll row. Its
                 // element-relative coordinate tracks the frame at touch time.
                 let native = element.switches.firstMatch
                 guard native.exists, native.isEnabled, native.isHittable,
                       native.value as? String == before, element.isHittable,
                       element.value as? String == before else {
-                    XCTFail("Concern switch is not ready to receive a touch", file: file, line: line); return
+                    XCTFail("Native switch is not ready to receive a touch", file: file, line: line); return
                 }
                 let frame = native.frame, wrapper = element.frame
                 let center = CGPoint(x: frame.midX, y: frame.midY)
                 guard frame.width > 0, frame.height > 0, frame.width < wrapper.width,
                       frame.width <= frame.height * 3, center.x.isFinite, center.y.isFinite,
                       app.frame.contains(frame), wrapper.contains(center) else {
-                    XCTFail("Concern switch is outside its visible row", file: file, line: line); return
+                    XCTFail("Native switch is outside its visible row", file: file, line: line); return
                 }
-                native.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                if snapshot.identifier == "concern-resolved" && enabled {
+                    native.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                } else {
+                    native.tap()
+                }
             } else if tapSnapshotSwitch {
                 // The live nested AX query did not consistently resolve the
                 // same switch as the app snapshot. Touch its verified center
