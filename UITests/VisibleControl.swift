@@ -25,18 +25,18 @@ extension XCTestCase {
         }
         // These controls remained in their initial state after a single tap.
         // On these rows perform one native thumb drag, with the same checks.
-        let recordedSwitch = ["backup-password-saved", "history-paid-confirmation", "concern-resolved",
+        let recordedSwitch = ["backup-password-saved", "history-paid-confirmation",
                               "creation-all-day"].contains(snapshot.identifier)
-            || snapshot.identifier.hasPrefix("coach-document-select-")
-        let activateNativeSwitch = blockingAlert == nil
-            && (["online-coach-consent", "creation-all-day", "concern-resolved"].contains(snapshot.identifier)
-                || snapshot.identifier.hasPrefix("coach-document-select-")
+        let tapSnapshotSwitch = blockingAlert == nil
+            && (snapshot.identifier == "concern-resolved" || snapshot.identifier.hasPrefix("coach-document-select-")
                 || snapshot.identifier.hasPrefix("coach-document-proposal-select-"))
+        let activateNativeSwitch = blockingAlert == nil
+            && ["online-coach-consent", "creation-all-day"].contains(snapshot.identifier)
         let pressNativeThumb = blockingAlert == nil
             && ["backup-password-saved", "client-active-toggle"].contains(snapshot.identifier)
         let dragNativeThumb = blockingAlert == nil && recordedSwitch && !pressNativeThumb && !activateNativeSwitch
         let locateInApp = useAppCoordinates || dragNativeThumb || pressNativeThumb || activateNativeSwitch
-            || snapshot.identifier == "backup-password-saved"
+            || tapSnapshotSwitch || snapshot.identifier == "backup-password-saved"
         let thumb: CGRect
         if locateInApp {
             // Resolve the native switch in the full app hierarchy before
@@ -51,14 +51,23 @@ extension XCTestCase {
             guard wrappers.count == 1,
                   let native = flattened(wrappers[0]).filter({
                       $0.elementType == .switch && $0.frame.width > 0 && $0.frame.height > 0
-                          && (snapshot.frame.contains($0.frame) || ((dragNativeThumb || pressNativeThumb || activateNativeSwitch) && snapshot.frame.contains(
+                          && (snapshot.frame.contains($0.frame) || ((dragNativeThumb || pressNativeThumb || activateNativeSwitch || tapSnapshotSwitch) && snapshot.frame.contains(
                               CGPoint(x: $0.frame.midX, y: $0.frame.midY))))
-                  }).min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height })?.frame,
-                  native.width <= native.height * 3,
+                  }).min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }),
+                  native.frame.width <= native.frame.height * 3,
                   snapshot.frame.width > 0, snapshot.frame.height > 0 else {
                 XCTFail("Cannot locate the native switch in the app hierarchy", file: file, line: line); return
             }
-            thumb = native
+            if tapSnapshotSwitch {
+                func switchValue(_ value: Any?) -> String? {
+                    value as? String ?? (value as? NSNumber)?.stringValue
+                }
+                guard switchValue(wrappers[0].value) == before, switchValue(native.value) == before,
+                      native.isEnabled else {
+                    XCTFail("Switch state changed before interaction", file: file, line: line); return
+                }
+            }
+            thumb = native.frame
         } else {
             // Preserve the previously verified element-relative touch for
             // ordinary controls and sheets. Their AX snapshots differ from
@@ -88,7 +97,18 @@ extension XCTestCase {
             let trailingX = thumb.maxX - knobInset
             let origin = app.coordinate(withNormalizedOffset: .zero)
             let start = origin.withOffset(CGVector(dx: currentKnobX - screen.minX, dy: thumb.midY - screen.minY))
-            if activateNativeSwitch {
+            if tapSnapshotSwitch {
+                // The live nested AX query did not consistently resolve the
+                // same switch as the app snapshot. Touch its verified center
+                // once, using that snapshot and the live, hittable wrapper.
+                let center = CGPoint(x: thumb.midX, y: thumb.midY)
+                guard center.x.isFinite, center.y.isFinite, snapshot.frame.contains(center),
+                      element.frame == snapshot.frame, element.isHittable,
+                      element.value as? String == before else {
+                    XCTFail("Switch moved before interaction", file: file, line: line); return
+                }
+                origin.withOffset(CGVector(dx: center.x - screen.minX, dy: center.y - screen.minY)).tap()
+            } else if activateNativeSwitch {
                 // Use the narrow native switch as the target rather than a
                 // point inferred from its wider SwiftUI accessibility row.
                 let native = element.descendants(matching: .switch).firstMatch

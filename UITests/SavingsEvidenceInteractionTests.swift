@@ -23,9 +23,9 @@ final class SavingsEvidenceInteractionTests: XCTestCase {
         let start = native.coordinate(withNormalizedOffset: CGVector(dx: inset / frame.width, dy: 0.5))
         let end = native.coordinate(withNormalizedOffset: CGVector(dx: 1 - inset / frame.width, dy: 0.5))
         if id == "evidence-expenses" {
-            // The horizontal drag on this row popped the evidence screen.
-            // Use one stationary press at the visible native thumb.
-            start.press(forDuration: 0.12)
+            // Target the narrow native switch directly. A stationary thumb
+            // press left this switch off on the visible evidence screen.
+            native.tap()
         } else {
             start.press(forDuration: 0.1, thenDragTo: end)
         }
