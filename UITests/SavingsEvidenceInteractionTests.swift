@@ -22,7 +22,13 @@ final class SavingsEvidenceInteractionTests: XCTestCase {
         XCTAssertTrue(app.frame.contains(frame)); XCTAssertTrue(wrapper.contains(from)); XCTAssertTrue(wrapper.contains(to))
         let start = native.coordinate(withNormalizedOffset: CGVector(dx: inset / frame.width, dy: 0.5))
         let end = native.coordinate(withNormalizedOffset: CGVector(dx: 1 - inset / frame.width, dy: 0.5))
-        start.press(forDuration: 0.1, thenDragTo: end)
+        if id == "evidence-expenses" {
+            // The horizontal drag on this row popped the evidence screen.
+            // Use one stationary press at the visible native thumb.
+            start.press(forDuration: 0.12)
+        } else {
+            start.press(forDuration: 0.1, thenDragTo: end)
+        }
         let changed = expectation(for: NSPredicate(format: "value == %@", "1"), evaluatedWith: control)
         wait(for: [changed], timeout: 8)
         XCTAssertEqual(control.value as? String, "1")

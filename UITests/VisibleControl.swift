@@ -28,8 +28,13 @@ extension XCTestCase {
         let recordedSwitch = ["backup-password-saved", "history-paid-confirmation", "concern-resolved",
                               "creation-all-day"].contains(snapshot.identifier)
             || snapshot.identifier.hasPrefix("coach-document-select-")
-        let dragNativeThumb = blockingAlert == nil && recordedSwitch
-        let locateInApp = useAppCoordinates || dragNativeThumb || snapshot.identifier == "backup-password-saved"
+        let pressNativeThumb = blockingAlert == nil
+            && (["backup-password-saved", "client-active-toggle"].contains(snapshot.identifier)
+                || snapshot.identifier.hasPrefix("coach-document-select-")
+                || snapshot.identifier.hasPrefix("coach-document-proposal-select-"))
+        let dragNativeThumb = blockingAlert == nil && recordedSwitch && !pressNativeThumb
+        let locateInApp = useAppCoordinates || dragNativeThumb || pressNativeThumb
+            || snapshot.identifier == "backup-password-saved"
         let thumb: CGRect
         if locateInApp {
             // Resolve the native switch in the full app hierarchy before
@@ -44,7 +49,7 @@ extension XCTestCase {
             guard wrappers.count == 1,
                   let native = flattened(wrappers[0]).filter({
                       $0.elementType == .switch && $0.frame.width > 0 && $0.frame.height > 0
-                          && (snapshot.frame.contains($0.frame) || (dragNativeThumb && snapshot.frame.contains(
+                          && (snapshot.frame.contains($0.frame) || ((dragNativeThumb || pressNativeThumb) && snapshot.frame.contains(
                               CGPoint(x: $0.frame.midX, y: $0.frame.midY))))
                   }).min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height })?.frame,
                   native.width <= native.height * 3,
@@ -88,6 +93,10 @@ extension XCTestCase {
                 }
                 let destination = origin.withOffset(CGVector(dx: destinationX - screen.minX, dy: thumb.midY - screen.minY))
                 start.press(forDuration: 0.1, thenDragTo: destination)
+            } else if pressNativeThumb {
+                // A short stationary press keeps the interaction on the
+                // native control without starting a horizontal sheet gesture.
+                start.press(forDuration: 0.12)
             } else {
                 start.tap()
             }

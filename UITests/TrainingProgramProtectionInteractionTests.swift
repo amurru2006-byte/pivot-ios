@@ -37,9 +37,12 @@ final class TrainingProgramProtectionInteractionTests: XCTestCase {
         reveal(wednesday, in: app); XCTAssertTrue(wednesday.isEnabled)
         wednesday.tap()
         wednesday.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Giornata 3".count) + "Mercoledì calibrato TEST")
-        let typed = expectation(for: NSPredicate(format: "value == %@", "Mercoledì calibrato TEST"), evaluatedWith: wednesday)
+        // The focused TextField can expose a truncated accessibility value.
+        // The section header displays the same edited binding in full.
+        let nameHeader = app.staticTexts["Mercoledì calibrato TEST"]
+        let typed = expectation(for: NSPredicate(format: "label == %@", "Mercoledì calibrato TEST"), evaluatedWith: nameHeader)
         wait(for: [typed], timeout: 8)
-        XCTAssertEqual(wednesday.value as? String, "Mercoledì calibrato TEST")
+        XCTAssertEqual(nameHeader.label, "Mercoledì calibrato TEST")
         app.navigationBars["Programma multi-settimana"].buttons["Salva"].tap()
         app.terminate(); app.launch()
         XCTAssertTrue(app.tabBars.buttons["Palestra"].waitForExistence(timeout: 15)); app.tabBars.buttons["Palestra"].tap()

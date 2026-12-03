@@ -101,9 +101,16 @@ final class CalendarCreationInteractionTests: XCTestCase {
         app.textFields["creation-location"].typeText("Destinazione QA")
         done("coach-draft-keyboard-done", app)
         tap(app.buttons["creation-travel-open"], app)
-        tap(app.textFields["creation-travel-origin"], app)
-        app.textFields["creation-travel-origin"].typeText("Partenza QA")
-        done("creation-travel-keyboard-done", app)
+        let origin = app.textFields["creation-travel-origin"]
+        tap(origin, app)
+        origin.typeText("Partenza QA")
+        let enteredOrigin = expectation(for: NSPredicate(format: "value == %@", "Partenza QA"), evaluatedWith: origin)
+        wait(for: [enteredOrigin], timeout: 8)
+        XCTAssertEqual(origin.value as? String, "Partenza QA")
+        if app.keyboards.firstMatch.exists {
+            done("creation-travel-keyboard-done", app)
+        }
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
         XCTAssertEqual(app.switches["creation-travel-separate"].value as? String, "0")
         tap(app.buttons["creation-travel-minutes-30"], app)
         app.buttons["creation-travel-done"].tap()
