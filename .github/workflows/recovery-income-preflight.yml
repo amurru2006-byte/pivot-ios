@@ -69,11 +69,10 @@ jobs:
     # Finish both native gates before requesting the long UI runners.
     # Keep every case on its own standard runner.
     needs: [core, document-native, eventkit-roundtrip]
-    # Intel UI hosts had runner disconnects, bundle-load failures and
-    # simulator launch errors. Keep the two completed native gates on Intel
-    # and use standard ARM hosts for the long simulator UI jobs.
-    # select_simulator.py still requires an available iPhone on iOS 26+.
-    runs-on: macos-15
+    # Keep the long workout and pairing groups on their verified ARM image.
+    # Finance and profile exhausted the ARM queue twice without a runner.
+    # Both standard images use the same iOS 26+ simulator selection.
+    runs-on: ${{ (matrix.shard == 'finance' || matrix.shard == 'profile') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 180
     strategy:
       fail-fast: false
