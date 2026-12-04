@@ -73,7 +73,7 @@ jobs:
     # Use the newer ARM image for workout after repeated simulator stalls.
     # Pairing keeps its previously verified standard ARM image.
     # Both standard images use the same iOS 26+ simulator selection.
-    runs-on: ${{ matrix.shard == 'pairing' && 'macos-15' || 'macos-26' }}
+    runs-on: ${{ matrix.shard == 'finance' && 'macos-26-intel' || (matrix.shard == 'pairing' && 'macos-15' || 'macos-26') }}
     timeout-minutes: 180
     strategy:
       fail-fast: false
@@ -124,7 +124,7 @@ jobs:
     # Submit the other two UI jobs only after the first pair has freed capacity.
     needs: [core, ui]
     if: ${{ !cancelled() && needs.core.result == 'success' }}
-    runs-on: ${{ matrix.shard == 'pairing' && 'macos-15' || 'macos-26' }}
+    runs-on: ${{ matrix.shard == 'finance' && 'macos-26-intel' || (matrix.shard == 'pairing' && 'macos-15' || 'macos-26') }}
     timeout-minutes: 180
     strategy:
       fail-fast: false

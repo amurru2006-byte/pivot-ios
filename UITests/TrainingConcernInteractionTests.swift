@@ -31,8 +31,12 @@ final class TrainingConcernInteractionTests: XCTestCase {
     private func openReport(_ app: XCUIApplication, injury: Bool = false) {
         let options = app.buttons["exercise-options-concern-first"]
         reveal(options, in: app); options.tap()
-        app.buttons[injury ? "Segnala infortunio" : "Segnala dolore"].tap()
-        XCTAssertTrue(app.textFields["concern-area"].waitForExistence(timeout: 5))
+        let report = app.buttons[injury ? "Segnala infortunio" : "Segnala dolore"]
+        XCTAssertTrue(report.waitForExistence(timeout: 8))
+        XCTAssertTrue(report.isEnabled && report.isHittable)
+        XCTAssertTrue(app.frame.contains(report.frame))
+        report.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.textFields["concern-area"].waitForExistence(timeout: 8), app.debugDescription)
     }
     private func fillAndSave(_ app: XCUIApplication) {
         let area = app.textFields["concern-area"]
