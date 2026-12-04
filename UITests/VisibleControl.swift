@@ -23,13 +23,9 @@ extension XCTestCase {
             while let node = pending.popLast() { nodes.append(node); pending.append(contentsOf: node.children) }
             return nodes
         }
-        // These controls remained in their initial state after a single tap.
-        // On these rows perform one native thumb drag, with the same checks.
-        let recordedSwitch = ["history-paid-confirmation",
-                              "creation-all-day"].contains(snapshot.identifier)
-        let tapLiveNativeSwitch = (blockingAlert == nil
-            && ["concern-resolved", "backup-password-saved"].contains(snapshot.identifier))
-            || (blockingAlert != nil && snapshot.identifier == "client-active-toggle")
+        let contactRejection = blockingAlert != nil && snapshot.identifier == "client-active-toggle"
+        let tapLiveNativeSwitch = contactRejection || (blockingAlert == nil
+            && ["concern-resolved", "backup-password-saved", "history-paid-confirmation"].contains(snapshot.identifier))
         let tapSnapshotSwitch = tapLiveNativeSwitch || (blockingAlert == nil
             && (snapshot.identifier.hasPrefix("coach-document-select-")
                 || snapshot.identifier.hasPrefix("coach-document-proposal-select-")))
@@ -37,8 +33,7 @@ extension XCTestCase {
             && ["online-coach-consent", "creation-all-day"].contains(snapshot.identifier)
         let pressNativeThumb = blockingAlert == nil
             && snapshot.identifier == "client-active-toggle"
-        let dragNativeThumb = blockingAlert == nil && recordedSwitch && !pressNativeThumb && !activateNativeSwitch
-        let locateInApp = useAppCoordinates || dragNativeThumb || pressNativeThumb || activateNativeSwitch
+        let locateInApp = useAppCoordinates || pressNativeThumb || activateNativeSwitch
             || tapSnapshotSwitch || snapshot.identifier == "backup-password-saved"
         let thumb: CGRect
         if locateInApp {
@@ -52,9 +47,9 @@ extension XCTestCase {
                     && $0.label == snapshot.label && $0.frame == snapshot.frame
             }
             guard wrappers.count == 1,
-                  let native = flattened(wrappers[0]).filter({
+                  let native = flattened(wrappers[0]).dropFirst(contactRejection ? 1 : 0).filter({
                       $0.elementType == .switch && $0.frame.width > 0 && $0.frame.height > 0
-                          && (snapshot.frame.contains($0.frame) || ((dragNativeThumb || pressNativeThumb || activateNativeSwitch || tapSnapshotSwitch) && snapshot.frame.contains(
+                          && (snapshot.frame.contains($0.frame) || ((pressNativeThumb || activateNativeSwitch || tapSnapshotSwitch) && snapshot.frame.contains(
                               CGPoint(x: $0.frame.midX, y: $0.frame.midY))))
                   }).min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }),
                   native.frame.width <= native.frame.height * 3,
@@ -96,8 +91,6 @@ extension XCTestCase {
             guard screen.contains(thumb) else {
                 XCTFail("Native switch must be inside the current app viewport", file: file, line: line); return
             }
-            let leadingX = thumb.minX + knobInset
-            let trailingX = thumb.maxX - knobInset
             let origin = app.coordinate(withNormalizedOffset: .zero)
             let start = origin.withOffset(CGVector(dx: currentKnobX - screen.minX, dy: thumb.midY - screen.minY))
             if tapLiveNativeSwitch {
@@ -111,8 +104,8 @@ extension XCTestCase {
                 }
                 let frame = native.frame, wrapper = element.frame
                 let center = CGPoint(x: frame.midX, y: frame.midY)
-                // The contact's AX wrapper can omit the two trailing points
-                // of its native switch. Match its origin, height and snapshot.
+                // The contact's AX wrapper can be narrower than its child.
+                // Match the native child, not that wrapper, across both queries.
                 let matchesContactWrapper = snapshot.identifier == "client-active-toggle"
                     && frame == thumb && frame.origin == wrapper.origin && frame.height == wrapper.height
                     && frame.width <= wrapper.width + 2
@@ -142,13 +135,6 @@ extension XCTestCase {
                     XCTFail("Native switch changed or is not visible", file: file, line: line); return
                 }
                 native.tap()
-            } else if dragNativeThumb {
-                let destinationX = enabled ? trailingX : leadingX
-                guard leadingX < trailingX, snapshot.frame.contains(CGPoint(x: destinationX, y: thumb.midY)) else {
-                    XCTFail("Switch track must contain a distinct destination", file: file, line: line); return
-                }
-                let destination = origin.withOffset(CGVector(dx: destinationX - screen.minX, dy: thumb.midY - screen.minY))
-                start.press(forDuration: 0.1, thenDragTo: destination)
             } else if pressNativeThumb {
                 // A short stationary press keeps the interaction on the
                 // native control without starting a horizontal sheet gesture.
