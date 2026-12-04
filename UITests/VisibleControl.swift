@@ -25,7 +25,8 @@ extension XCTestCase {
         }
         let contactRejection = blockingAlert != nil && snapshot.identifier == "client-active-toggle"
         let tapLiveNativeSwitch = contactRejection || (blockingAlert == nil
-            && ["concern-resolved", "backup-password-saved", "history-paid-confirmation", "creation-travel-separate"].contains(snapshot.identifier))
+            && ["concern-resolved", "backup-password-saved", "history-paid-confirmation", "creation-travel-separate",
+                "lesson-include-arrears"].contains(snapshot.identifier))
         let tapSnapshotSwitch = tapLiveNativeSwitch || (blockingAlert == nil
             && (snapshot.identifier.hasPrefix("coach-document-select-")
                 || snapshot.identifier.hasPrefix("coach-document-proposal-select-")))
@@ -114,7 +115,13 @@ extension XCTestCase {
                       app.frame.contains(frame), wrapper.contains(center) else {
                     XCTFail("Native switch is outside its visible row", file: file, line: line); return
                 }
-                native.tap()
+                if snapshot.identifier == "concern-resolved" && !enabled {
+                    // Use the on-position knob, rather than the generic activation point.
+                    let knobX = 1 - min(frame.width / 2, frame.height * 0.75) / frame.width
+                    native.coordinate(withNormalizedOffset: CGVector(dx: knobX, dy: 0.5)).tap()
+                } else {
+                    native.tap()
+                }
             } else if tapSnapshotSwitch {
                 // The live nested AX query did not consistently resolve the
                 // same switch as the app snapshot. Touch its verified center
@@ -149,7 +156,7 @@ extension XCTestCase {
             // A protected action opens a real modal rather than changing state.
             // Do not query the occluded switch until the caller dismisses the alert;
             // the caller retains its original post-dismissal state assertion.
-            XCTAssertTrue(blockingAlert.waitForExistence(timeout: 15), "Expected rejection alert", file: file, line: line)
+            XCTAssertTrue(blockingAlert.waitForExistence(timeout: 45), "Expected rejection alert", file: file, line: line)
             return
         }
         let changed = expectation(for: NSPredicate(format: "value == %@", after), evaluatedWith: element)

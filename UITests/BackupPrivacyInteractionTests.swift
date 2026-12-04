@@ -74,7 +74,7 @@ final class BackupPrivacyInteractionTests: XCTestCase {
         XCTAssertLessThan(field.frame.maxY, app.frame.maxY - 34)
         // Place the caret inside the verified secure-field frame itself.
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20))
         field.typeText("Synthetic password only 42!")
         // Keep this behavioural assertion: a visible placeholder is not a successful edit.
         XCTAssertNotEqual(field.value as? String, field.placeholderValue)

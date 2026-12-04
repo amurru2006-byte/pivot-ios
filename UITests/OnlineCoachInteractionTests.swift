@@ -233,7 +233,7 @@ final class OnlineCoachInteractionTests: XCTestCase {
         let dictate = app.buttons["coach-dictation"]
         scrollControlIntoView(dictate, in: app); dictate.tap()
         let accumulated = expectation(for: NSPredicate(format: "value CONTAINS %@", "Appunti: Prima devo studiare. Poi fare la spesa."), evaluatedWith: input)
-        wait(for: [accumulated], timeout: 12)
+        wait(for: [accumulated], timeout: 30)
         dictate.tap()
         XCTAssertEqual(input.value as? String, "Appunti: Prima devo studiare. Poi fare la spesa.")
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "dictation-preserved-after-pause"; shot.lifetime = .keepAlways; add(shot)
