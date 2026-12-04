@@ -66,9 +66,9 @@ jobs:
           retention-days: 7
           if-no-files-found: error
   ui:
-    # Finish both native gates before requesting the long UI runners.
+    # UI builds and tests independently; release still waits for the native and EventKit gates.
     # Keep every case on its own standard runner.
-    needs: [core, document-native, eventkit-roundtrip]
+    needs: core
     # Keep the long workout and pairing groups on their verified ARM image.
     # Finance and profile exhausted the ARM queue twice without a runner.
     # Both standard images use the same iOS 26+ simulator selection.
