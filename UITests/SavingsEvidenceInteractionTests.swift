@@ -19,7 +19,12 @@ final class SavingsEvidenceInteractionTests: XCTestCase {
         XCTAssertTrue(app.frame.contains(frame))
         XCTAssertLessThan(frame.width, control.frame.width)
         XCTAssertTrue(control.frame.contains(CGPoint(x: frame.midX, y: frame.midY)))
-        native.tap()
+        if id == "evidence-activities" {
+            // Anchor the single gesture to the verified native track.
+            native.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else {
+            native.tap()
+        }
         XCTAssertTrue(app.navigationBars["Stima dai guadagni"].exists)
         let changed = expectation(for: NSPredicate(format: "value == %@", "1"), evaluatedWith: control)
         wait(for: [changed], timeout: 8)

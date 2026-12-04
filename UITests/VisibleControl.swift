@@ -111,16 +111,17 @@ extension XCTestCase {
                 }
                 let frame = native.frame, wrapper = element.frame
                 let center = CGPoint(x: frame.midX, y: frame.midY)
-                guard frame.width > 0, frame.height > 0, frame.width < wrapper.width,
+                // The contact's AX wrapper can omit the two trailing points
+                // of its native switch. Match its origin, height and snapshot.
+                let matchesContactWrapper = snapshot.identifier == "client-active-toggle"
+                    && frame == thumb && frame.origin == wrapper.origin && frame.height == wrapper.height
+                    && frame.width <= wrapper.width + 2
+                guard frame.width > 0, frame.height > 0, frame.width < wrapper.width || matchesContactWrapper,
                       frame.width <= frame.height * 3, center.x.isFinite, center.y.isFinite,
                       app.frame.contains(frame), wrapper.contains(center) else {
                     XCTFail("Native switch is outside its visible row", file: file, line: line); return
                 }
-                if snapshot.identifier == "concern-resolved" && enabled {
-                    native.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-                } else {
-                    native.tap()
-                }
+                native.tap()
             } else if tapSnapshotSwitch {
                 // The live nested AX query did not consistently resolve the
                 // same switch as the app snapshot. Touch its verified center

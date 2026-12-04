@@ -155,7 +155,9 @@ final class TrainingConcernInteractionTests: XCTestCase {
         reveal(verify, in: app); verify.tap()
         XCTAssertTrue(app.staticTexts["Eliminazione verificata · allenamenti conservati"].waitForExistence(timeout: 8))
         let list = app.buttons["training-concerns"]
-        reveal(list, in: app, up: false); list.tap()
+        // Exist/hittable can be reported while this row is behind the header.
+        scrollControlIntoView(list, in: app, maxSwipes: 24)
+        list.tap()
         XCTAssertTrue(app.staticTexts["Nessuna segnalazione"].waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "concern-open-")).firstMatch.exists)
     }
