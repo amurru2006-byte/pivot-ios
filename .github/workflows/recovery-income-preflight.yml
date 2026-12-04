@@ -92,6 +92,8 @@ jobs:
       - name: Regressione UI, copertura esatta senza duplicati o skip
         env:
           PIVOT_UI_ONLY_TESTING: v8-release-${{ matrix.shard }}
+          # Optional showcase gallery; unrelated to required UI test evidence.
+          PIVOT_CAPTURE_SHOWCASE: ${{ vars.PIVOT_CAPTURE_SHOWCASE }}
         run: bash Scripts/preview-ui.sh
       - name: V2 UI exact cases in workout shard
         if: matrix.shard == 'workout'
