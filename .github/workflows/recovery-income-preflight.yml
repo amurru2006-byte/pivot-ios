@@ -223,6 +223,7 @@ jobs:
       - name: Prepara strumenti con dipendenze e macro gia fissate
         run: bash Scripts/prepare-ios-ci.sh
       - name: Ventotto prove lettura storage risposte e oggetti EventKit non salvati
+        id: native_checks
         run: |
           set -o pipefail
           mkdir -p build
@@ -238,7 +239,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ success() && 'Document-Native-synthetic' || format('Document-Native-diagnostics-{0}', github.run_attempt) }}
+          name: ${{ steps.native_checks.outcome == 'success' && 'Document-Native-synthetic' || format('Document-Native-diagnostics-{0}', github.run_attempt) }}
           path: |
             build/document-native.log
             build/document-selected-simulator.json
