@@ -25,7 +25,7 @@ extension XCTestCase {
         }
         let contactRejection = blockingAlert != nil && snapshot.identifier == "client-active-toggle"
         let tapLiveNativeSwitch = contactRejection || (blockingAlert == nil
-            && ["concern-resolved", "backup-password-saved", "history-paid-confirmation"].contains(snapshot.identifier))
+            && ["concern-resolved", "backup-password-saved", "history-paid-confirmation", "creation-travel-separate"].contains(snapshot.identifier))
         let tapSnapshotSwitch = tapLiveNativeSwitch || (blockingAlert == nil
             && (snapshot.identifier.hasPrefix("coach-document-select-")
                 || snapshot.identifier.hasPrefix("coach-document-proposal-select-")))
