@@ -1,0 +1,69 @@
+name: Pivot Travel UI Diagnostic
+# To run, add or update .github/pivot/run-travel-ui.txt on the diagnostic branch.
+# Pushes to the release branch and ordinary diagnostic-branch pushes do not start this lane.
+on:
+  push:
+    branches: ['codex/pivot-travel-ui-diagnostic']
+    paths: ['.github/pivot/run-travel-ui.txt']
+permissions:
+  contents: read
+jobs:
+  travel-test:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare Xcode and project
+        run: bash Scripts/prepare-ios-ci.sh
+      - name: Choose an iOS simulator with release-equivalent timezone
+        run: |
+          set -euo pipefail
+          sudo systemsetup -settimezone Europe/Rome
+          swift -e 'import Foundation; guard TimeZone.current.identifier == "Europe/Rome" else { fatalError("Unexpected simulator host timezone") }'
+          mkdir -p build
+          xcrun simctl list devices available -j > build/diagnostic-devices.json
+          simulator=$(python3 Scripts/select_simulator.py build/diagnostic-devices.json --metadata-out build/diagnostic-simulator.json)
+          printf 'PIVOT_DIAGNOSTIC_SIMULATOR=%s\n' "$simulator" >> "$GITHUB_ENV"
+          xcrun simctl boot "$simulator" || true
+          xcrun simctl bootstatus "$simulator" -b
+          xcrun simctl status_bar "$simulator" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100
+      - name: Run exactly the separate journey calendar case
+        run: |
+          set -euo pipefail
+          xcodebuild -project Pivot.xcodeproj -scheme Pivot -configuration Debug \
+            -destination "platform=iOS Simulator,id=$PIVOT_DIAGNOSTIC_SIMULATOR" \
+            -derivedDataPath build/DiagnosticDerivedData -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
+            -maximum-test-execution-time-allowance 600 -resultBundlePath build/DiagnosticTravel.xcresult \
+            -jobs 2 'OTHER_SWIFT_FLAGS=$(inherited) -j2' ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- \
+            CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            "CODE_SIGN_ENTITLEMENTS=$PWD/Scripts/simulator-keychain.entitlements" \
+            -only-testing:PivotUITests/CalendarCreationInteractionTests/testNativeEditorManualJourneySurvivesRelaunchAndCreatesExactlyTwoAfterConfirmation \
+            test 2>&1 | tee build/diagnostic-travel.log
+          app=build/DiagnosticDerivedData/Build/Products/Debug-iphonesimulator/Pivot.app
+          codesign --verify --deep --strict "$app"
+          python3 Scripts/verify_simulator_entitlements.py "$app" build/diagnostic-simulator-entitlements.plist
+          python3 - <<'PY'
+          import re, runpy
+          from pathlib import Path
+          log = Path('build/diagnostic-travel.log').read_text(encoding='utf-8')
+          cases = [
+              ('CalendarCreationInteractionTests', 'testNativeEditorManualJourneySurvivesRelaunchAndCreatesExactlyTwoAfterConfirmation'),
+          ]
+          runpy.run_path('Scripts/document_test_gates.py')['verify'](log, cases, native=True)
+          passed = re.findall(r'^Test Case .* passed ', log, re.MULTILINE)
+          if len(passed) != len(cases):
+              raise SystemExit(f'Expected exactly {len(cases)} passing cases, got {len(passed)}')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Pivot-travel-ui-diagnostic
+          path: |
+            build/diagnostic-travel.log
+            build/diagnostic-simulator.json
+            build/diagnostic-simulator-entitlements.plist
+            build/DiagnosticSwitches.xcresult
+          retention-days: 7
+          if-no-files-found: warn
