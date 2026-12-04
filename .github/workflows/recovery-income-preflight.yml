@@ -66,22 +66,21 @@ jobs:
           retention-days: 7
           if-no-files-found: error
   ui:
+    name: ui (${{ matrix.shard }})
     # UI builds and tests independently; release still waits for the native and EventKit gates.
     # Keep every case on its own standard runner.
     needs: core
-    # Keep the long workout and pairing groups on their verified ARM image.
-    # Finance and profile use the newer standard ARM simulator host.
+    # Use the newer ARM image for workout after repeated simulator stalls.
+    # Pairing keeps its previously verified standard ARM image.
     # Both standard images use the same iOS 26+ simulator selection.
-    runs-on: ${{ (matrix.shard == 'finance' || matrix.shard == 'profile') && 'macos-26' || 'macos-15' }}
+    runs-on: ${{ matrix.shard == 'pairing' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 180
     strategy:
       fail-fast: false
-      # Submit all four isolated UI groups to the normal hosted runner queue.
-      max-parallel: 4
+      max-parallel: 2
       matrix:
-        # Exercise the affected native travel path first; every shard remains.
-        shard: [workout, finance, profile, pairing]
-    steps:
+        shard: [workout, finance]
+    steps: &release_ui_steps
       - uses: actions/checkout@v4
       - name: Prepara Xcode, progetto e unica macro approvata
         run: bash Scripts/prepare-ios-ci.sh
@@ -120,6 +119,19 @@ jobs:
             build/Pivot-QA-*.pdf
           retention-days: 7
           if-no-files-found: ignore
+  ui-followup:
+    name: ui (${{ matrix.shard }})
+    # Submit the other two UI jobs only after the first pair has freed capacity.
+    needs: [core, ui]
+    if: ${{ !cancelled() && needs.core.result == 'success' }}
+    runs-on: ${{ matrix.shard == 'pairing' && 'macos-15' || 'macos-26' }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [profile, pairing]
+    steps: *release_ui_steps
   build-iphone:
     # Compile in parallel; this unsigned tar cannot be installed or promoted.
     needs: core
@@ -157,7 +169,7 @@ jobs:
           if-no-files-found: ignore
   release:
     # All same-run gates must pass before unpacking/signing an installable IPA.
-    needs: [core, ui, build-iphone, document-native, eventkit-roundtrip]
+    needs: [core, ui, ui-followup, build-iphone, document-native, eventkit-roundtrip]
     runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
