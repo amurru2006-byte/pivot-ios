@@ -106,7 +106,9 @@ xcrun simctl boot "$PIVOT_SIMULATOR" || true
 xcrun simctl bootstatus "$PIVOT_SIMULATOR" -b
 xcrun simctl status_bar "$PIVOT_SIMULATOR" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100
 xcrun simctl install "$PIVOT_SIMULATOR" "$PIVOT_SIM_APP"
-if [ -z "$PIVOT_UI_ONLY_TESTING" ] || [ "$PIVOT_RELEASE_SHARD" = profile ]; then
+# Showcase images are not release evidence. Keep direct previews unchanged; the
+# filtered profile shard can still include its gallery with PIVOT_CAPTURE_SHOWCASE=1.
+if [ -z "$PIVOT_UI_ONLY_TESTING" ] || { [ "$PIVOT_RELEASE_SHARD" = profile ] && [ "${PIVOT_CAPTURE_SHOWCASE:-0}" = 1 ]; }; then
   for PIVOT_SCREEN in today coach income settings tutoring launch income-warning income-red duplicates birthday workout-widget strength-ranks; do
     xcrun simctl terminate "$PIVOT_SIMULATOR" app.pivot.personal || true
     xcrun simctl launch "$PIVOT_SIMULATOR" app.pivot.personal --preview "--screen=$PIVOT_SCREEN"
