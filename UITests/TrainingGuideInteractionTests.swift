@@ -37,7 +37,14 @@ final class TrainingGuideInteractionTests: XCTestCase {
 
         let weight = app.textFields["weight-squat-0"]
         scrollControlIntoView(weight, in: app); weight.tap(); weight.typeText("20")
-        if app.buttons["Fine"].exists { app.buttons["Fine"].tap() }
+        // The PDF prescribes five reps, but completing the set still requires
+        // the actual reps to be recorded.
+        let reps = app.textFields["reps-squat-0"]
+        scrollControlIntoView(reps, in: app); reps.tap(); reps.typeText("5")
+        let keyboardDone = app.buttons["pivot-keyboard-done"]
+        XCTAssertTrue(keyboardDone.waitForExistence(timeout: 5)); keyboardDone.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(reps.value as? String, "5")
         let done = app.buttons["set-done-squat-0"]
         scrollControlIntoView(done, in: app); done.tap()
         let permission = app.alerts.firstMatch
@@ -48,7 +55,7 @@ final class TrainingGuideInteractionTests: XCTestCase {
         XCTAssertTrue(countdown.waitForExistence(timeout: 8))
         let objective = app.staticTexts["Ripetere lo squat con un movimento controllato."]
         XCTAssertFalse(objective.exists)
-        let guide = app.buttons["Guida all’esecuzione"]
+        let guide = app.buttons["exercise-guide-squat"]
         scrollControlIntoView(guide, in: app); guide.tap()
         XCTAssertTrue(objective.waitForExistence(timeout: 8))
         let duringGuide = countdown.label
