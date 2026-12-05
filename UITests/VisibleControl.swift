@@ -25,11 +25,11 @@ extension XCTestCase {
         }
         let clientActivitySwitch = snapshot.identifier == "client-active-toggle"
         let tapLiveNativeSwitch = clientActivitySwitch || (blockingAlert == nil
-            && ["concern-resolved", "backup-password-saved", "history-paid-confirmation", "creation-travel-separate",
-                "lesson-include-arrears"].contains(snapshot.identifier))
+            && (["concern-resolved", "backup-password-saved", "history-paid-confirmation", "creation-travel-separate",
+                 "lesson-include-arrears"].contains(snapshot.identifier)
+                || snapshot.identifier.hasPrefix("coach-document-select-")))
         let tapSnapshotSwitch = tapLiveNativeSwitch || (blockingAlert == nil
-            && (snapshot.identifier.hasPrefix("coach-document-select-")
-                || snapshot.identifier.hasPrefix("coach-document-proposal-select-")))
+            && snapshot.identifier.hasPrefix("coach-document-proposal-select-"))
         let activateNativeSwitch = blockingAlert == nil
             && ["online-coach-consent", "creation-all-day"].contains(snapshot.identifier)
         let locateInApp = useAppCoordinates || activateNativeSwitch
