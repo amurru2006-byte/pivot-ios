@@ -2,3 +2,4 @@ Validate the imported 0.8.18 build 40 multimedia guide handoff.
 Exercise the import confirmation below the fold of the iOS review form.
 Record actual reps before testing recovery with the guide open.
 Dismiss the keyboard between set fields before checking visible bounds.
+Verify separate accessibility controls for the in-workout guide and its media.

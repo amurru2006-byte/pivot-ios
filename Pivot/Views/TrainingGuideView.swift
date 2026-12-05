@@ -9,7 +9,21 @@ struct TrainingGuideDisclosure: View {
     @State private var expanded = false
 
     var body: some View {
-        DisclosureGroup("Guida all’esecuzione", isExpanded: $expanded) {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { expanded.toggle() } label: {
+                HStack {
+                    Text("Guida all’esecuzione")
+                    Spacer()
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(expanded ? "Aperta" : "Chiusa")
+            .accessibilityIdentifier("exercise-guide-\(exercise.id)")
             if expanded {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(guide.key.variant == nil ? "Guida generale personale" : "Guida personale · variante")
@@ -34,7 +48,7 @@ struct TrainingGuideDisclosure: View {
                     }
                 }.padding(.vertical, 8)
             }
-        }.accessibilityIdentifier("exercise-guide-\(exercise.id)").font(.subheadline)
+        }.font(.subheadline)
     }
 
     @ViewBuilder private func instructions(_ value: TrainingGuide) -> some View {
@@ -127,7 +141,7 @@ private struct TrainingGuideMediaGallery: View {
                             .accessibilityIdentifier("exercise-guide-next")
                     }.buttonStyle(.borderless).font(.caption)
                 }
-            }.accessibilityIdentifier("exercise-guide-media")
+            }
         }
     }
 }

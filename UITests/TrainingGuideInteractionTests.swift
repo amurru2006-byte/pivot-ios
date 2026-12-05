@@ -72,15 +72,19 @@ final class TrainingGuideInteractionTests: XCTestCase {
         XCTAssertTrue(countdown.exists)
         let zoom = app.buttons["exercise-guide-zoom"]
         XCTAssertTrue(zoom.waitForExistence(timeout: 8)); scrollControlIntoView(zoom, in: app); zoom.tap()
-        XCTAssertTrue(app.navigationBars["Dimostrazione"].waitForExistence(timeout: 5))
-        app.buttons["Aumenta zoom"].tap()
-        app.buttons["Chiudi"].tap()
+        let demonstration = app.navigationBars["Dimostrazione"]
+        XCTAssertTrue(demonstration.waitForExistence(timeout: 5))
+        demonstration.buttons["Aumenta zoom"].tap()
+        demonstration.buttons["Chiudi"].tap()
+        XCTAssertTrue(demonstration.waitForNonExistence(timeout: 8))
         let next = app.buttons["exercise-guide-next"]; scrollControlIntoView(next, in: app); next.tap()
         let gif = app.buttons["exercise-guide-gif"]
         XCTAssertTrue(gif.waitForExistence(timeout: 8)); scrollControlIntoView(gif, in: app); gif.tap()
-        XCTAssertEqual(gif.label, "Pausa GIF"); gif.tap()
-        XCTAssertEqual(gif.label, "Riproduci GIF")
-        for _ in 0..<8 { if guide.isHittable { break }; app.swipeDown() }
+        let playing = expectation(for: NSPredicate(format: "label == %@", "Pausa GIF"), evaluatedWith: gif)
+        wait(for: [playing], timeout: 8)
+        scrollControlIntoView(gif, in: app); gif.tap()
+        let paused = expectation(for: NSPredicate(format: "label == %@", "Riproduci GIF"), evaluatedWith: gif)
+        wait(for: [paused], timeout: 8)
         scrollControlIntoView(guide, in: app); guide.tap()
         XCTAssertFalse(objective.exists)
         XCTAssertTrue(app.buttons["set-done-squat-0"].exists)
