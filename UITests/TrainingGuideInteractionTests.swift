@@ -20,6 +20,30 @@ final class TrainingGuideInteractionTests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
     }
 
+    private func revealGuideControl(_ control: XCUIElement, in app: XCUIApplication) {
+        let screen = app.frame
+        let navigation = app.navigationBars["Allenamento"]
+        let recovery = app.descendants(matching: .any)["workout-recovery-bar"].firstMatch
+        // A whole-screen swipe can jump over the entire image between the
+        // navigation and recovery bars. Use measured drags, then apply the
+        // normal visibility and hittability guard before interacting.
+        for _ in 0..<15 {
+            let frame = control.frame
+            let top = navigation.frame.maxY + 12
+            let bottom = (recovery.exists ? recovery.frame.minY : screen.maxY - 34) - 12
+            guard !frame.isEmpty, frame.height < bottom - top,
+                  top.isFinite, bottom.isFinite else { break }
+            if frame.minY >= top && frame.maxY <= bottom { break }
+            let center = (top + bottom) / 2
+            let limit = min(115, (bottom - top) / 3)
+            let distance = max(-limit, min(limit, center - frame.midY))
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: (center - screen.minY) / screen.height))
+            start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)),
+                        withVelocity: .slow, thenHoldForDuration: 0.15)
+        }
+        scrollControlIntoView(control, in: app)
+    }
+
     func testImportedGuideDisplaysOfflineAndDoesNotInterruptWorkout() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -71,21 +95,21 @@ final class TrainingGuideInteractionTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [tick], timeout: 5), .completed, "Recovery must continue while the guide is open")
         XCTAssertTrue(countdown.exists)
         let zoom = app.buttons["exercise-guide-zoom"]
-        XCTAssertTrue(zoom.waitForExistence(timeout: 8)); scrollControlIntoView(zoom, in: app); zoom.tap()
+        XCTAssertTrue(zoom.waitForExistence(timeout: 8)); revealGuideControl(zoom, in: app); zoom.tap()
         let demonstration = app.navigationBars["Dimostrazione"]
         XCTAssertTrue(demonstration.waitForExistence(timeout: 5))
         demonstration.buttons["Aumenta zoom"].tap()
         demonstration.buttons["Chiudi"].tap()
         XCTAssertTrue(demonstration.waitForNonExistence(timeout: 8))
-        let next = app.buttons["exercise-guide-next"]; scrollControlIntoView(next, in: app); next.tap()
+        let next = app.buttons["exercise-guide-next"]; revealGuideControl(next, in: app); next.tap()
         let gif = app.buttons["exercise-guide-gif"]
-        XCTAssertTrue(gif.waitForExistence(timeout: 8)); scrollControlIntoView(gif, in: app); gif.tap()
+        XCTAssertTrue(gif.waitForExistence(timeout: 8)); revealGuideControl(gif, in: app); gif.tap()
         let playing = expectation(for: NSPredicate(format: "label == %@", "Pausa GIF"), evaluatedWith: gif)
         wait(for: [playing], timeout: 8)
-        scrollControlIntoView(gif, in: app); gif.tap()
+        revealGuideControl(gif, in: app); gif.tap()
         let paused = expectation(for: NSPredicate(format: "label == %@", "Riproduci GIF"), evaluatedWith: gif)
         wait(for: [paused], timeout: 8)
-        scrollControlIntoView(guide, in: app); guide.tap()
+        revealGuideControl(guide, in: app); guide.tap()
         XCTAssertFalse(objective.exists)
         XCTAssertTrue(app.buttons["set-done-squat-0"].exists)
         XCTAssertTrue(app.buttons["finish-workout-top"].exists)

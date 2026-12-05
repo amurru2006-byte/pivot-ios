@@ -3,3 +3,4 @@ Exercise the import confirmation below the fold of the iOS review form.
 Record actual reps before testing recovery with the guide open.
 Dismiss the keyboard between set fields before checking visible bounds.
 Verify separate accessibility controls for the in-workout guide and its media.
+Reveal the guide image with measured drags inside the workout viewport.
