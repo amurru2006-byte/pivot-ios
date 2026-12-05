@@ -6,6 +6,20 @@ final class TrainingGuideInteractionTests: XCTestCase {
         super.tearDown()
     }
 
+    private func enter(_ value: String, in field: XCUIElement, app: XCUIApplication) {
+        scrollControlIntoView(field, in: app)
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        field.typeText(value)
+        let typed = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: field)
+        wait(for: [typed], timeout: 8)
+        // The keyboard moves the recovery bar up to the field's baseline.
+        // Dismiss it before revealing the next field with the viewport guard.
+        let done = app.buttons["pivot-keyboard-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 8)); done.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+    }
+
     func testImportedGuideDisplaysOfflineAndDoesNotInterruptWorkout() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -35,16 +49,10 @@ final class TrainingGuideInteractionTests: XCTestCase {
         if start.exists { scrollControlIntoView(start, in: app); start.tap() }
         XCTAssertTrue(app.staticTexts["Allenamento in corso"].waitForExistence(timeout: 12))
 
-        let weight = app.textFields["weight-squat-0"]
-        scrollControlIntoView(weight, in: app); weight.tap(); weight.typeText("20")
+        enter("20", in: app.textFields["weight-squat-0"], app: app)
         // The PDF prescribes five reps, but completing the set still requires
         // the actual reps to be recorded.
-        let reps = app.textFields["reps-squat-0"]
-        scrollControlIntoView(reps, in: app); reps.tap(); reps.typeText("5")
-        let keyboardDone = app.buttons["pivot-keyboard-done"]
-        XCTAssertTrue(keyboardDone.waitForExistence(timeout: 5)); keyboardDone.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
-        XCTAssertEqual(reps.value as? String, "5")
+        enter("5", in: app.textFields["reps-squat-0"], app: app)
         let done = app.buttons["set-done-squat-0"]
         scrollControlIntoView(done, in: app); done.tap()
         let permission = app.alerts.firstMatch
