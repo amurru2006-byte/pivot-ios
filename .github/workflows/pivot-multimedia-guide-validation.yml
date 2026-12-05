@@ -1,0 +1,68 @@
+name: Pivot multimedia guide validation
+on:
+  push:
+    branches: ['codex/pivot-multimedia-guides']
+    paths: ['.github/pivot/run-multimedia-guide-validation.txt']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  focused-validation:
+    if: github.ref == 'refs/heads/codex/pivot-multimedia-guides'
+    runs-on: macos-26
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare Xcode and project
+        run: |
+          bash Scripts/prepare-ios-ci.sh
+          mkdir -p build
+          xcrun simctl list devices available -j > build/guide-simulators.json
+          selected="$(python3 Scripts/select_simulator.py build/guide-simulators.json --metadata-out build/guide-selected-simulator.json)"
+          echo "PIVOT_GUIDE_SIMULATOR=$selected" >> "$GITHUB_ENV"
+      - name: Test guide model and adjacent import and backup behavior
+        run: |
+          set -o pipefail
+          swift test --filter 'TrainingGuideTests|TrainingProgramTests|EncryptedBackupTests' 2>&1 | tee build/training-guides-core.log
+          python3 - <<'PY'
+          import re
+          import runpy
+          from pathlib import Path
+          verify = runpy.run_path("Scripts/document_test_gates.py")["verify"]
+          suite = "TrainingGuideTests"
+          source = (Path("Tests/PivotCoreTests") / (suite + ".swift")).read_text()
+          tests = re.findall(r"^\s*func (test\w+)\s*\(", source, re.M)
+          assert tests and len(tests) == len(set(tests))
+          log = Path("build/training-guides-core.log").read_text()
+          verify(log, [(suite, method) for method in tests])
+          for regression in ("TrainingProgramTests", "EncryptedBackupTests"):
+              assert any(regression in x and " passed " in x for x in log.splitlines()), regression
+          PY
+      - name: Test guide during an active iPhone simulator workout
+        run: |
+          set -o pipefail
+          xcodebuild -project Pivot.xcodeproj -scheme Pivot -configuration Debug \
+            -destination "platform=iOS Simulator,id=$PIVOT_GUIDE_SIMULATOR" \
+            -parallel-testing-enabled NO -derivedDataPath build/GuideDerivedData \
+            -resultBundlePath build/TrainingGuideUI.xcresult \
+            -only-testing:PivotUITests/TrainingGuideInteractionTests/testImportedGuideDisplaysOfflineAndDoesNotInterruptWorkout \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= test \
+            2>&1 | tee build/training-guides-ui.log
+          python3 - <<'PY'
+          import runpy
+          from pathlib import Path
+          verify = runpy.run_path("Scripts/document_test_gates.py")["verify"]
+          verify(Path("build/training-guides-ui.log").read_text(),
+                 [("TrainingGuideInteractionTests", "testImportedGuideDisplaysOfflineAndDoesNotInterruptWorkout")],
+                 native=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Pivot-multimedia-guide-test-results
+          path: |
+            build/training-guides-*.log
+            build/guide-selected-simulator.json
+            build/TrainingGuideUI.xcresult
+          if-no-files-found: warn
+          retention-days: 7

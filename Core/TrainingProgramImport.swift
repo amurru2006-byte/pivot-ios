@@ -3,6 +3,14 @@ import Foundation
 /// Separate version dispatch: V1 keeps its original wire schema and legacy corrections.
 enum TrainingPDFImport {
     static func parse(_ text: String) throws -> TrainingPlan {
+        if text.contains(TrainingGuideImport.workout) {
+            guard !text.contains(TrainingPDFFormat.begin), !text.contains(TrainingPDFFormatV2.begin) else { throw TrainingError.invalidPlan }
+            return try TrainingGuideImport.parseWorkout(text)
+        }
+        let markers = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        if markers.contains(where: {
+            $0.hasPrefix("PIVOT-WORKOUT-V") && $0 != TrainingPDFFormat.begin && $0 != TrainingPDFFormatV2.begin
+        }) { throw TrainingGuideError.unsupported }
         if text.contains(TrainingPDFFormatV2.begin) {
             guard !text.contains(TrainingPDFFormat.begin) else { throw TrainingError.invalidPlan }
             return try TrainingPDFFormatV2.parse(text).plan()
@@ -21,6 +29,7 @@ enum TrainingPDFFormatV2 {
               let from = text.range(of: begin), let to = text.range(of: end, range: from.upperBound..<text.endIndex) else { throw TrainingError.invalidPlan }
         let encoded = text[from.upperBound..<to.lowerBound].filter { !$0.isWhitespace }
         guard encoded.count <= 6 * 1024 * 1024, let bytes = Data(base64Encoded: String(encoded)) else { throw TrainingError.invalidPlan }
+        try TrainingGuideImport.rejectLegacyMedia(bytes)
         do {
             let program = try JSONDecoder().decode(TrainingProgram.self, from: bytes)
             try program.validate()

@@ -96,6 +96,9 @@ struct TrainingPlan: Codable, Identifiable {
     var revisions: [TrainingPlanRevision]? = nil
     var program: TrainingProgram? = nil
     var selectedWeekID: String? = nil
+    // Transport-only; binary guides never enter the live TrainingPlan JSON.
+    var pendingGuideChanges: TrainingGuideChanges? = nil
+    enum CodingKeys: String, CodingKey { case id, payload, document, importedAt, revisions, program, selectedWeekID }
     var orderedDays: [TrainingDay] { program == nil ? TrainingDayOrder.corrected(payload.days) : payload.days }
 }
 
@@ -325,6 +328,7 @@ struct TrainingLibrary: Codable {
     // Optional for compatibility; health reports are separate from workout logs.
     var concerns: [TrainingConcern]? = nil
     var loadIncrementKg: Double? = nil
+    var technicalGuides: TrainingGuideLibrary? = nil
     var activePlan: TrainingPlan? { plans.first { $0.id == activePlanID } }
     func previous(exerciseID: String, before: Date, excluding sessionID: UUID? = nil) -> TrainingExerciseLog? {
         sessions.filter { $0.id != sessionID && $0.end != nil && $0.start <= before }
@@ -346,6 +350,7 @@ struct TrainingLibrary: Codable {
                                phase: TrainingPhase.resolved(plan: plan.payload, day: day))
     }
     func validate() throws {
+        try technicalGuides?.validate()
         guard loadIncrementKg.map({ TrainingLoad.rounded(0, increment: $0) != nil }) ?? true else { throw TrainingError.invalidPlan }
         if let concerns {
             guard concerns.count <= 500, Set(concerns.map(\.id)).count == concerns.count,
@@ -444,6 +449,7 @@ enum TrainingPDFFormat {
               let from = text.range(of: begin), let to = text.range(of: end, range: from.upperBound..<text.endIndex) else { throw TrainingError.missingPayload }
         let base64 = text[from.upperBound..<to.lowerBound].filter { !$0.isWhitespace }
         guard base64.count <= 1_000_000, let bytes = Data(base64Encoded: String(base64)) else { throw TrainingError.invalidPlan }
+        try TrainingGuideImport.rejectLegacyMedia(bytes)
         do {
             let payload = try JSONDecoder().decode(TrainingLegacyPayload.self, from: bytes).payload
             try payload.validate()

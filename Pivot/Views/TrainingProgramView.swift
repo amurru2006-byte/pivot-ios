@@ -90,7 +90,10 @@ struct TrainingIdentityImportReview: View {
                     }
                     if let program {
                         NavigationLink("Rivedi tutte le settimane, varianti e prescrizioni") { TrainingProgramReview(program: program) }
-                        Button("Conferma e importa programma V2") { install(program) }
+                        if let guides = source.pendingGuideChanges {
+                            Text("\(guides.guides.count) guide tecniche · \(guides.assets?.count ?? 0) media incorporati").font(.caption)
+                        }
+                        Button(source.pendingGuideChanges == nil ? "Conferma e importa programma V2" : "Conferma e importa programma e guide") { install(program) }
                             .disabled(store.locked || store.isRestoring)
                     } else { Text("Corrispondenze o prescrizioni non valide: correggi prima di importare.") }
                 }
@@ -108,6 +111,9 @@ struct TrainingIdentityImportReview: View {
         do {
             guard let current = program, current == shown else { throw TrainingError.invalidPlan }
             var plan = source; plan.program = shown
+            if let updates = source.pendingGuideChanges, let original = source.program {
+                plan.pendingGuideChanges = try TrainingGuideImport.remap(updates, from: original, to: shown)
+            }
             guard let week = shown.weeks.first(where: { $0.id == plan.selectedWeekID }) else { throw TrainingError.invalidPlan }
             plan.payload = shown.projection(week)
             try store.installTrainingPlan(plan, activate: false); finished()

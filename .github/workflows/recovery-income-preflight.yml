@@ -1,14 +1,14 @@
-name: Pivot Recovery and Income 0.8.17
+name: Pivot Release 0.8.18
 on:
   push:
-    branches: ['codex/pivot-recovery-income-preflight']
+    branches: ['codex/pivot-multimedia-release']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   # Different source revisions must not cancel an older simulator's cleanup.
   # Every revision still runs the complete nine-gate release verification.
-  group: pivot-recovery-income-${{ github.ref }}-${{ github.sha }}
+  group: pivot-multimedia-release-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 jobs:
   core:

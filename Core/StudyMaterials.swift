@@ -72,11 +72,12 @@ enum StudyFiles {
         }
         backup.studyPDFs = files.isEmpty ? nil : files
         try validateBackup(backup, requireFiles: true)
-        return backup
+        return try TrainingGuideFiles.completeBackup(backup, directory: directory)
     }
     // Restoring to new immutable IDs protects PDFs belonging to the pre-restore history.
     static func installBackup(_ data: AppData, directory: URL) throws -> AppData {
         try validateBackup(data, requireFiles: true)
+        try TrainingGuideFiles.validateBackup(data, requireFiles: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var restored = data
         var restoredDocumentIDs: [UUID: UUID] = [:]
@@ -123,6 +124,6 @@ enum StudyFiles {
             restored.coachDocuments = sources
         }
         restored.studyPDFs = nil
-        return restored
+        return try TrainingGuideFiles.installBackup(restored, directory: directory)
     }
 }

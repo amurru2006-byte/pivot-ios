@@ -88,6 +88,11 @@ final class PivotStore: ObservableObject {
            let id = UUID(uuidString: ProcessInfo.processInfo.environment["PIVOT_QA_RECOVERY_ID"] ?? "") { storageName = "PivotRecoveryQA-" + id.uuidString }
         if ProcessInfo.processInfo.arguments.contains("--interaction-test"), ProcessInfo.processInfo.arguments.contains("--training-forecast-test"),
            let id = UUID(uuidString: ProcessInfo.processInfo.environment["PIVOT_QA_FORECAST_ID"] ?? "") { storageName = "PivotForecastQA-" + id.uuidString }
+        if ProcessInfo.processInfo.arguments.contains("--interaction-test"),
+           ProcessInfo.processInfo.arguments.contains("--multimedia-guide-test"),
+           let id = UUID(uuidString: ProcessInfo.processInfo.environment["PIVOT_QA_GUIDE_ID"] ?? "") {
+            storageName = "PivotTrainingGuideQA-" + id.uuidString
+        }
         if ProcessInfo.processInfo.arguments.contains("--training-progression-test") { storageName = "PivotTrainingProgressionTests" }
         if ProcessInfo.processInfo.arguments.contains("--report-test") { storageName = "PivotTrainingReportTests" }
         if ProcessInfo.processInfo.arguments.contains("--interaction-test"), ProcessInfo.processInfo.arguments.contains("--financial-corrections-test"),
@@ -751,8 +756,37 @@ final class PivotStore: ObservableObject {
         var library = data.training ?? TrainingLibrary()
         guard library.plans.count < 6 else { throw TrainingError.invalidPlan }
         guard StudyFiles.documents(in: data).reduce(0, { $0 + $1.byteCount }) + (plan.document?.byteCount ?? 0) <= StudyFiles.maximumLibraryBytes else { throw StudyFileError.libraryFull }
-        try TrainingPlanSelection.install(plan, activate: activate, library: &library)
+        let changes = plan.pendingGuideChanges
+        var installed = plan
+        installed.pendingGuideChanges = nil
+        _ = try changes.map { updates in
+            guard let program = installed.program else { throw TrainingGuideError.invalid }
+            library.technicalGuides = try updates.validate(known: TrainingGuideImport.exercises(program),
+                existing: library.technicalGuides, fullDecode: false)
+        }
+        try TrainingPlanSelection.install(installed, activate: activate, library: &library)
+        try TrainingGuideFiles.stage(changes?.assets ?? [], in: documentsDirectory)
         guard change({ $0.training = library }) else { throw BackupError.invalidData }
+    }
+
+    func guideMedia(_ asset: TrainingGuideAsset) async throws -> Data {
+        guard !locked, !isRestoring, data.training?.technicalGuides?.assets[asset.id] == asset else {
+            throw TrainingGuideError.missingMedia
+        }
+        let directory = documentsDirectory
+        return try await Task.detached(priority: .utility) { try TrainingGuideFiles.read(asset, in: directory) }.value
+    }
+
+    func applyTrainingGuidePatch(_ changes: TrainingGuideChanges, expected: TrainingGuideLibrary?) async throws -> Bool {
+        guard !locked, !isRestoring, !isLoading else { throw BackupError.invalidData }
+        var library = data.training ?? .init()
+        guard library.technicalGuides == expected else { throw TrainingGuideError.invalid }
+        library.technicalGuides = try changes.validate(known: TrainingIdentity.allExercises(library),
+            existing: expected, fullDecode: false)
+        try library.validate()
+        try TrainingGuideFiles.stage(changes.assets ?? [], in: documentsDirectory)
+        guard change({ $0.training = library }) else { throw BackupError.invalidData }
+        return await flushWorkoutChanges()
     }
 
     func activateTrainingPlan(_ planID: UUID) async throws {

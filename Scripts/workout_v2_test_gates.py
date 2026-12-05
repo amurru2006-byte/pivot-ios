@@ -23,7 +23,7 @@ def expected(kind):
 def verify(log, kind):
     checks = runpy.run_path(str(ROOT / 'Scripts/document_test_gates.py'))
     count = checks['verify'](log, expected(kind), native=kind != 'core')
-    if kind == 'core' and not re.search(r'Executed 1190 tests, with 0 failures', log):
+    if kind == 'core' and not re.search(r'Executed 1195 tests, with 0 failures', log):
         raise ValueError('workout_v2_full_core_total_not_verified')
     if kind == 'native' and not re.search(r'Executed 33 tests, with 0 failures', log):
         raise ValueError('workout_v2_full_native_total_not_verified')

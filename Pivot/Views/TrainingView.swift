@@ -80,6 +80,10 @@ struct TrainingView: View {
                 let count = (library.concerns ?? []).filter(\.isActive).count
                 Label(count == 0 ? "Dolori e infortuni" : "Dolori e infortuni · \(count) da tenere presenti", systemImage: "heart.text.square")
             }.buttonStyle(PivotSecondaryButton()).accessibilityIdentifier("training-concerns")
+            if !library.plans.isEmpty || !library.sessions.isEmpty {
+                NavigationLink("Aggiorna guide tecniche da patch") { TrainingGuidePatchView() }
+                    .buttonStyle(PivotSecondaryButton()).accessibilityIdentifier("training-guide-patch")
+            }
             if let event { Label(event.title, systemImage: "calendar").font(.subheadline) }
             if let plan = library.activePlan {
                 PivotCard(tint: PivotTheme.accent) {
@@ -249,6 +253,15 @@ struct TrainingView: View {
                     do { message = "PDF verificato: \(try TrainingReportFixture.export()) pagine" }
                     catch { message = "PDF non valido: \(error.localizedDescription)" }
                 }.accessibilityIdentifier("report-fixture")
+            }
+            if ProcessInfo.processInfo.arguments.contains("--interaction-test"),
+               ProcessInfo.processInfo.arguments.contains("--multimedia-guide-test") {
+                Button("Importa PDF guida TEST") {
+                    Task {
+                        do { pendingPlan = try await store.importTrainingPDF(TrainingGuideTestFixture.pdfURL()) }
+                        catch { message = error.localizedDescription }
+                    }
+                }.accessibilityIdentifier("import-training-guide-fixture")
             }
             if ProcessInfo.processInfo.arguments.contains("--training-test") {
                 Button("Importa scheda di prova") { Task { await importTestPDF() } }.accessibilityIdentifier("import-training-fixture")
@@ -672,6 +685,9 @@ struct TrainingSessionView: View {
             if hasCompletedSets {
                 Text("Hai già registrato delle serie: per conservare ciò che hai fatto, aggiungi il nuovo esercizio come extra.")
                     .font(.caption).foregroundStyle(PivotTheme.muted)
+            }
+            if let guide = store.data.training?.technicalGuides?.guide(for: exercise) {
+                TrainingGuideDisclosure(exercise: exercise, guide: guide)
             }
             let coachNotes = TrainingCoachNotes.visible(exercise)
             if !coachNotes.isEmpty {

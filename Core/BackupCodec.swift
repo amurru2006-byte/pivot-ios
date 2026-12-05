@@ -38,6 +38,7 @@ enum BackupCodec {
         guard CoachCalendarBatch.valid(data.coachState) else { throw BackupError.invalidData }
         try StudyFiles.validateBackup(data)
         try data.training?.validate()
+        try TrainingGuideFiles.validateBackup(data)
         try data.strengthProfile?.validate()
         if let budget = data.savingsBudget { _ = try SavingsAccounting.balance(budget, payments: data.payments) }
         guard data.incomeObservationCoverage?.isValid ?? true else { throw BackupError.invalidData }

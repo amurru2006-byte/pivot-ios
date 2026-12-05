@@ -1,0 +1,78 @@
+{
+  "formatVersion": 3,
+  "program": {
+    "id": "7DF427BB-AD18-5B96-B9F9-DCB8BE7FB2C9",
+    "name": "Example: squat guide",
+    "formatVersion": 2,
+    "trainingMaxes": {},
+    "weeks": [
+      {
+        "id": "w1",
+        "weekNumber": 1,
+        "name": "W1",
+        "phase": "accumulation",
+        "days": [
+          {
+            "id": "w1d1",
+            "name": "A",
+            "exercises": [
+              {
+                "id": "squat",
+                "name": "Barbell Squat",
+                "sets": 1,
+                "reps": "5",
+                "restSeconds": 120,
+                "coachNotes": "",
+                "prescribedSets": [
+                  {
+                    "id": "3942A243-2AFA-5F56-9D8E-6D02A9B12C5E",
+                    "kind": "working",
+                    "targetReps": 5
+                  }
+                ],
+                "exerciseID": "barbell_squat"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "guideChanges": {
+    "guides": [
+      {
+        "key": {
+          "exerciseID": "barbell_squat"
+        },
+        "objective": "Ripetere lo squat con un movimento controllato.",
+        "startingPosition": "Piedi stabili a terra prima di iniziare.",
+        "steps": [
+          "Scendi in modo controllato.",
+          "Risalendo tieni l'appoggio stabile."
+        ],
+        "media": [
+          {
+            "assetID": "86999b6e1579082eb0a29f4ea601246cf4bdf1270d589ac2e3e65948424c30ff",
+            "caption": "Schema: posizione di partenza"
+          },
+          {
+            "assetID": "5259ce9d5c31997886ea9a90e33bccfece3f9e276f9bea91e0df28fd3300c0e4",
+            "caption": "Schema animato: inizio e fine discesa"
+          }
+        ]
+      }
+    ],
+    "assets": [
+      {
+        "id": "86999b6e1579082eb0a29f4ea601246cf4bdf1270d589ac2e3e65948424c30ff",
+        "kind": "png",
+        "bytes": "iVBORw0KGgoAAAANSUhEUgAAAMAAAACQCAIAAADRMPOnAAACEUlEQVR42u3dMU7DMABA0QT1ECwcASYQO2uPgRg4AT0CnIABcYyu7AgmOAILJ2iXDh0iMaQSiRw3seP3pgrRSFhftpW4pd5sdxWEOjEECAgBISAEBAJCQAgIAYGAEBACQkAgIASEgBAQCAgBISAEhIBAQAgIASEgEBACInELQ/C/i6tl6ydfH2vD8qf27Rz905GRJSxOPX1+QUDqqTQkoGPVoyEBxQmi8IYEhICmm35MQgJCQAgIASEgEFCw4MdbJT8XExACmnQSKvyxvIAGBeFQh4DCs1CPgMLjUE/DicQOjrQKCEsYAkJAICAEhIAQEPhsfH/Lh99Yl1o/nc5mWNxI7NbcjD67eT3S9bPuyQyU3NyWV08C0pOARvHzdtu8iPswNeLWSkAlak0w2fUkID0N4j5QTj0JiLkRUIfWiUTHEQWEgBAQAgIBISAEhIAQEAgIASEgBAQCQkATcpZDQAgIASEgEBACQkAICASEgBAQAkJAICAEhIAQEFVVHZwgO/zvhQgIASEgBISAQEAICAEhIBBQZG5GCwgBjcgXKgjIKiYgBGQVExBWMQEhoBRWMZOQgBCQrbSAbKUFhICwigVZGIIxV7H5JWgGQkBWMQGRqXqz3Q28xPvnd4EDd3e/CnjXy/Njgn/L9eW5TfTY0kwhyxkIeyAQEAJCQAgIBISAEBACAgEhIASEgEBACIhE7AEMgHrtgRdmYQAAAABJRU5ErkJggg=="
+      },
+      {
+        "id": "5259ce9d5c31997886ea9a90e33bccfece3f9e276f9bea91e0df28fd3300c0e4",
+        "kind": "gif",
+        "bytes": "R0lGODlhwACQAIEAAPb3/L/Dz0Fu5CQsRyH/C05FVFNDQVBFMi4wAwEAAAAh+QQARgAAACwAAAAAwACQAAAI/wABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFixgzatzIsaPHjyBDihxJsqTJkyhTqlzJsqXLlzBjypxJs6bNmzhz6tzJs6fPn0CDCh1KtKjRo0iTKl3KtKnTp1CjSp1KtarVq1izat3KtavXr2DDih1LtqzZs2jTjh3Atq1ap23jun2bVK7dAXSP3r2bl+jevX2D/v0b+OdgwIV5HiacWOdixI1xPuYbWfJkuZUtX56buebmuJ1vfsYb2ubo0qIvo9Z8eHXOxa4dM44tGzTt27hz697Nu7fv38CDC68ooLjx48iTHx++ka3y59CTM6/oPLr16wKmP6yOvbt17QkxZ//8Dv6g+I7Syxs8HzK7+oLs35uML38k/foi7+MHqX+/x/7+cQRggBoNSCBGBh5oUYIKUsRggxI9CCFEEk7oUIUWMoRhhgptyCFCHn4In20iXhRiiQOdiCIAKqLYYokvihjjhzNyWGOGN1qY44Q7Qthjgz8qGOSBQxJYpJEkrjjRkf4xuZ+T+EFZn5TyUfmelephWZ6W4NmlpINcahfmdF5+GeGYzKE5XJlmUqimcGy2eeGbwdEJXJxyamjnb3v6NhpnZv7JVp4s/kmooFwFoOiijDbq6KOQRirppJQyOlqlmGYKqUqadurpp6CGKmqnhJZq6qmopqrqqqy26uqrsMYHKuustIIUEAAh+QQBRgAEACxRAB0AOgBhAIH29/y/w89BbuQkLEcI/wAJCBxIsCCAgwgLKlzIsKFDgwgjHnxIseJDiRgBWNzIMWNGjiAdevQYsiTBkSNNmkRJUiVIlildboTZUmZFmh9t3sQpUedOmD5DAl04YEBQkTEVFi16lGFSpUuNNlWYk2hUplMhJmR4NWpWrRqtdsX6deBEsWPJluWa9upagm3jSn1LQG5bugLtpsVbV29Xvn39qqUreCngvIIPD/Sr2KzdoU0jxuW51SbGrpSfvszMGWPHiD5Zfq581PNM0G/DWuzZGCnp1mBVw6aKejbtykYF6N7Nu/fuqayX+h5OXLfOnlGLKy++UnLy5dCZr3bu1eTy0xPd+vSNHbHhrAJOL8r+bpuAbPLlCw6ePTdv+sXvrZ6Mv/49etnsyZ+1rf11a7e1wYZZgI2Nxdp/fx2o2FgCKQgYgw0SiBeEEfpHmHZmSfjWX7EdRmGGFn5110kaiqiXgxvapZ6HKsKF4YQcjjciX4MV1t5XoNl4I3AE6pVaid7FmBWKUFVXFpHqvTgkkEHWFxmTH+KIZGDoHYmkkD+GiOVaprloJF5dylglXQ5uSeaBZp5ZW5pqJsRmm9kpqZhEb4K5lZxz3jlma/vtySd+8ZkX6KA30RUQADs="
+      }
+    ]
+  }
+}

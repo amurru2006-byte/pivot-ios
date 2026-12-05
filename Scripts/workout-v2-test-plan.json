@@ -381,13 +381,13 @@
       "testRemovingPrescribedWarmupAndAddingExtraKeepsOriginalSnapshot"
     ]
   ],
-  "core_total": 1190,
+  "core_total": 1195,
   "native_total": 33,
-  "ui_total": 121,
+  "ui_total": 122,
   "ui_shards": {
     "finance": 27,
     "workout": 44,
-    "profile": 23,
+    "profile": 24,
     "pairing": 27
   }
 }

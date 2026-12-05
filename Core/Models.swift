@@ -396,6 +396,8 @@ struct AppData: Codable {
     var ledger: AnnualLedger? = nil
     // Embedded PDF bytes exist only in a complete backup, never in the live JSON.
     var studyPDFs: [String: Data]? = nil
+    // Content-addressed guide bytes exist in complete backups, not live model JSON.
+    var trainingGuideMedia: [String: Data]? = nil
     var training: TrainingLibrary? = nil
     var lessonDefaults: [String: LessonLogistics]? = nil
     var lessonPrompts: LessonPromptState? = nil
