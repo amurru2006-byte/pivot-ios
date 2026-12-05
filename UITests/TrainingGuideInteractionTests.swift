@@ -15,14 +15,21 @@ final class TrainingGuideInteractionTests: XCTestCase {
         let gym = app.tabBars.buttons["Palestra"]
         XCTAssertTrue(gym.waitForExistence(timeout: 20)); gym.tap()
         let day = app.buttons["workout-day-w1d1"]
-        // A retry can reuse an already-activated fixture; normal first run imports the real PDF.
-        if !day.exists {
-            let importButton = app.buttons["import-training-guide-fixture"]; scrollControlIntoView(importButton, in: app); importButton.tap()
-            let confirm = app.buttons["Conferma e importa programma e guide"]
-            XCTAssertTrue(confirm.waitForExistence(timeout: 15)); scrollControlIntoView(confirm, in: app); confirm.tap()
-            let activate = app.buttons["Usa questo programma"]
-            XCTAssertTrue(activate.waitForExistence(timeout: 10)); scrollControlIntoView(activate, in: app); activate.tap()
-        }
+        XCTAssertFalse(day.exists)
+        let importButton = app.buttons["import-training-guide-fixture"]
+        scrollControlIntoView(importButton, in: app); importButton.tap()
+        let review = app.navigationBars["Conferma identità V2"]
+        XCTAssertTrue(review.waitForExistence(timeout: 15))
+        // Form only exposes rows near its viewport. Wait for the sheet, then
+        // bring the media summary and confirmation into the hierarchy.
+        let mediaSummary = app.staticTexts["1 guide tecniche · 2 media incorporati"]
+        scrollControlIntoView(mediaSummary, in: app)
+        XCTAssertTrue(mediaSummary.exists)
+        let confirm = app.buttons["Conferma e importa programma e guide"]
+        scrollControlIntoView(confirm, in: app); confirm.tap()
+        XCTAssertTrue(review.waitForNonExistence(timeout: 15))
+        let activate = app.buttons["Usa questo programma"]
+        scrollControlIntoView(activate, in: app); activate.tap()
         XCTAssertTrue(day.waitForExistence(timeout: 10)); scrollControlIntoView(day, in: app); day.tap()
         let start = app.buttons["Inizia allenamento"]
         if start.exists { scrollControlIntoView(start, in: app); start.tap() }
