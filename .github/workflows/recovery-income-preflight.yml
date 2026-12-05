@@ -66,20 +66,15 @@ jobs:
           retention-days: 7
           if-no-files-found: error
   ui:
-    name: ui (${{ matrix.shard }})
-    # UI builds and tests independently; release still waits for the native and EventKit gates.
-    # Keep every case on its own standard runner.
+    name: ui (finance)
+    # Start UI after Core and request one standard ARM runner at a time.
     needs: core
-    # Use the newer ARM image for workout after repeated simulator stalls.
-    # Pairing keeps its previously verified standard ARM image.
-    # Both standard images use the same iOS 26+ simulator selection.
-    runs-on: ${{ matrix.shard == 'finance' && 'macos-26-intel' || (matrix.shard == 'pairing' && 'macos-15' || 'macos-26') }}
+    runs-on: macos-26
     timeout-minutes: 180
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
-        shard: [workout, finance]
+        shard: [finance]
     steps: &release_ui_steps
       - uses: actions/checkout@v4
       - name: Prepara Xcode, progetto e unica macro approvata
@@ -119,18 +114,38 @@ jobs:
             build/Pivot-QA-*.pdf
           retention-days: 7
           if-no-files-found: ignore
-  ui-followup:
-    name: ui (${{ matrix.shard }})
-    # Submit the other two UI jobs only after the first pair has freed capacity.
+  ui-workout:
+    name: ui (workout)
     needs: [core, ui]
-    if: ${{ !cancelled() && needs.core.result == 'success' }}
-    runs-on: ${{ matrix.shard == 'finance' && 'macos-26-intel' || (matrix.shard == 'pairing' && 'macos-15' || 'macos-26') }}
+    if: ${ !cancelled() && needs.core.result == 'success' }
+    runs-on: macos-26
     timeout-minutes: 180
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
-        shard: [profile, pairing]
+        shard: [workout]
+    steps: *release_ui_steps
+  ui-profile:
+    name: ui (profile)
+    needs: [core, ui-workout]
+    if: ${ !cancelled() && needs.core.result == 'success' }
+    runs-on: macos-26
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [profile]
+    steps: *release_ui_steps
+  ui-pairing:
+    name: ui (pairing)
+    needs: [core, ui-profile]
+    if: ${ !cancelled() && needs.core.result == 'success' }
+    runs-on: macos-15
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [pairing]
     steps: *release_ui_steps
   build-iphone:
     # Compile in parallel; this unsigned tar cannot be installed or promoted.
@@ -169,7 +184,7 @@ jobs:
           if-no-files-found: ignore
   release:
     # All same-run gates must pass before unpacking/signing an installable IPA.
-    needs: [core, ui, ui-followup, build-iphone, document-native, eventkit-roundtrip]
+    needs: [core, ui, ui-workout, ui-profile, ui-pairing, build-iphone, document-native, eventkit-roundtrip]
     runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
