@@ -352,6 +352,7 @@ private struct TrainingWeekEditor: View {
     let library: TrainingLibrary
     private var protectedDays: Set<String> { TrainingProgramProtection.dayIDs(planID: planID, week: protectionWeek, library: library) }
     @State private var addingToDay: Int?
+    @State private var exerciseSearch = ExerciseSearchState()
     @State private var message: String?
     var body: some View {
         Section("Settimana") {
@@ -400,26 +401,32 @@ private struct TrainingWeekEditor: View {
         Button("Aggiungi giornata") { week.days.append(.init(id: UUID().uuidString, name: "Nuova giornata", exercises: [])) }
             .disabled(week.days.count >= 14)
             .sheet(isPresented: Binding(get: { addingToDay != nil }, set: { if !$0 { addingToDay = nil } })) {
-                NavigationStack {
-                    List {
-                        Section("Stesso movimento, stesso storico") {
-                            ForEach(knownExercises) { exercise in
-                                Button(exercise.name + " · " + exercise.id) { add(exercise) }
-                            }
-                        }
-                        NavigationLink("Cerca un altro esercizio nel catalogo") {
-                            ExercisePickerView { selected in
-                                let existing = knownExercises.filter { $0.catalogID != nil && $0.catalogID == selected.catalogID }
-                                if existing.count > 1 {
-                                    message = "Più varianti già presenti: scegli il movimento dal programma per mantenere l'identità corretta."
-                                    addingToDay = nil
-                                } else { add(existing.first ?? selected) }
-                            }
-                        }
-                    }.navigationTitle("Identità del movimento")
-                }
+                exerciseSelectionSheet
             }
         if let message { Text(message).foregroundStyle(PivotTheme.amber) }
+    }
+    private var exerciseSelectionSheet: some View {
+        NavigationStack {
+            List {
+                Section("Stesso movimento, stesso storico") {
+                    ForEach(knownExercises) { exercise in
+                        Button(exercise.name + " · " + exercise.id) { add(exercise) }
+                    }
+                }
+                NavigationLink("Cerca un altro esercizio nel catalogo") {
+                    ExercisePickerView(search: $exerciseSearch, onSelect: addFromCatalog)
+                }
+            }.navigationTitle("Identità del movimento")
+        }
+    }
+    private func addFromCatalog(_ selected: TrainingExercise) {
+        let existing = knownExercises.filter { $0.catalogID != nil && $0.catalogID == selected.catalogID }
+        if existing.count > 1 {
+            message = "Più varianti già presenti: scegli il movimento dal programma per mantenere l'identità corretta."
+            addingToDay = nil
+        } else {
+            add(existing.first ?? selected)
+        }
     }
     private func add(_ selected: TrainingExercise) {
         guard let day = addingToDay, week.days.indices.contains(day), !protectedDays.contains(week.days[day].id) else { addingToDay = nil; return }

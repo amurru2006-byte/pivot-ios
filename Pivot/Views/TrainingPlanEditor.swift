@@ -7,6 +7,7 @@ struct TrainingPlanEditor: View {
     @State private var payload: TrainingPlanPayload
     @State private var changeNote = ""
     @State private var selecting = false
+    @State private var exerciseSearch = ExerciseSearchState()
     @State private var dayIndex = 0
     @State private var replacingID: String?
     @State private var message: String?
@@ -73,7 +74,7 @@ struct TrainingPlanEditor: View {
                 }
                 .pivotKeyboardToolbar()
                 .sheet(isPresented: $selecting) {
-                    ExercisePickerView { exercise in
+                    ExercisePickerView(search: $exerciseSearch) { exercise in
                         guard payload.days.indices.contains(dayIndex) else { selecting = false; return }
                         var exercises = payload.days[dayIndex].exercises
                         guard !exercises.contains(where: { $0.id == exercise.id && $0.id != replacingID }) else { message = "Questo esercizio è già presente nel giorno scelto."; selecting = false; return }
