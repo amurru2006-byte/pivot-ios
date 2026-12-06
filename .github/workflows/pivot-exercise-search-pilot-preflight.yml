@@ -6,8 +6,10 @@ permissions:
   contents: read
 jobs:
   picker:
-    runs-on: macos-26
-    timeout-minutes: 65
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     defaults:
       run:
         shell: bash
@@ -15,13 +17,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Prepare Xcode and select an iPhone simulator
+      - name: Verify Xcode 26.3 and prepare the project
         run: |
           mkdir -p build/pilot-evidence
+          if [ ! -x "$DEVELOPER_DIR/usr/bin/xcodebuild" ]; then
+            echo "::error::Required Xcode 26.3 is not installed at $DEVELOPER_DIR"
+            exit 1
+          fi
+          xcodebuild -version | tee build/pilot-evidence/xcode-version.txt
+          grep -Fxq 'Xcode 26.3' build/pilot-evidence/xcode-version.txt
+          grep -Fxq 'Build version 17C529' build/pilot-evidence/xcode-version.txt
           bash Scripts/prepare-ios-ci.sh 2>&1 | tee build/pilot-evidence/prepare.log
-          xcrun simctl list devices available -j > build/exercise-search-simulators.json
-          selected="$(python3 Scripts/select_simulator.py build/exercise-search-simulators.json --metadata-out build/pilot-evidence/simulator.json)"
-          echo "PILOT_SIMULATOR=$selected" >> "$GITHUB_ENV"
       - name: Run the five exercise discovery Swift tests
         run: |
           swift test --filter ExerciseDiscoveryTests 2>&1 | tee build/pilot-evidence/core.log
@@ -43,10 +49,16 @@ jobs:
         run: |
           xcodebuild -project Pivot.xcodeproj -scheme Pivot -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' \
-            -derivedDataPath build/PilotDeviceDerivedData \
-            -jobs 2 'OTHER_SWIFT_FLAGS=$(inherited) -j2' \
+            -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build \
             2>&1 | tee build/pilot-evidence/iphone-build.log
+      - name: Select an available iPhone running iOS 26.2
+        run: |
+          xcrun simctl list devices available -j |
+            jq '{devices: {"com.apple.CoreSimulator.SimRuntime.iOS-26-2": .devices["com.apple.CoreSimulator.SimRuntime.iOS-26-2"]}}' \
+            > build/exercise-search-simulators.json
+          selected="$(python3 Scripts/select_simulator.py build/exercise-search-simulators.json --metadata-out build/pilot-evidence/simulator.json)"
+          echo "PILOT_SIMULATOR=$selected" >> "$GITHUB_ENV"
       - name: Run the single selector journey on iPhone simulator
         run: |
           xcodebuild -project Pivot.xcodeproj -scheme Pivot -configuration Debug \
