@@ -23,7 +23,8 @@ def expected(kind, shard=None):
 def verify(log, kind, shard=None):
     cases=expected(kind,shard)
     count=runpy.run_path(str(ROOT/'Scripts/document_test_gates.py'))['verify'](log,cases,native=kind=='ui')
-    if kind=='core' and not re.search(r'Executed 1195 tests, with 0 failures',log):raise ValueError('recovery_income_core_total')
+    total=json.loads((ROOT/'Scripts/workout-v2-test-plan.json').read_text(encoding='utf-8'))['core_total']
+    if kind=='core' and not re.search(rf'Executed {total} tests, with 0 failures',log):raise ValueError('recovery_income_core_total')
     return count
 
 if __name__=='__main__':

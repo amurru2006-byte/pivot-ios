@@ -1,0 +1,84 @@
+name: Pivot Exercise Search Pilot
+on:
+  push:
+    branches: ['codex/pivot-exercise-search-pilot-preflight']
+permissions:
+  contents: read
+jobs:
+  picker:
+    runs-on: macos-26
+    timeout-minutes: 65
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare Xcode and select an iPhone simulator
+        run: |
+          mkdir -p build/pilot-evidence
+          bash Scripts/prepare-ios-ci.sh 2>&1 | tee build/pilot-evidence/prepare.log
+          xcrun simctl list devices available -j > build/exercise-search-simulators.json
+          selected="$(python3 Scripts/select_simulator.py build/exercise-search-simulators.json --metadata-out build/pilot-evidence/simulator.json)"
+          echo "PILOT_SIMULATOR=$selected" >> "$GITHUB_ENV"
+      - name: Run the five exercise discovery Swift tests
+        run: |
+          swift test --filter ExerciseDiscoveryTests 2>&1 | tee build/pilot-evidence/core.log
+          python3 - <<'PY'
+          import re
+          import runpy
+          from pathlib import Path
+          suite = "ExerciseDiscoveryTests"
+          source = (Path("Tests/PivotCoreTests") / (suite + ".swift")).read_text()
+          tests = re.findall(r"^\s*func (test\w+)\s*\(", source, re.M)
+          assert len(tests) == len(set(tests)) == 5
+          log = Path("build/pilot-evidence/core.log").read_text()
+          verify = runpy.run_path("Scripts/document_test_gates.py")["verify"]
+          assert verify(log, [(suite, test) for test in tests]) == 5
+          totals = re.findall(r"Executed (\d+) tests, with 0 failures", log)
+          assert totals and set(totals) == {"5"}
+          PY
+      - name: Compile Pivot for iPhone without signing
+        run: |
+          xcodebuild -project Pivot.xcodeproj -scheme Pivot -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build/PilotDeviceDerivedData \
+            -jobs 2 'OTHER_SWIFT_FLAGS=$(inherited) -j2' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build \
+            2>&1 | tee build/pilot-evidence/iphone-build.log
+      - name: Run the single selector journey on iPhone simulator
+        run: |
+          xcodebuild -project Pivot.xcodeproj -scheme Pivot -configuration Debug \
+            -destination "platform=iOS Simulator,id=$PILOT_SIMULATOR" \
+            -parallel-testing-enabled NO -derivedDataPath build/PilotSimulatorDerivedData \
+            -jobs 2 'OTHER_SWIFT_FLAGS=$(inherited) -j2' ONLY_ACTIVE_ARCH=YES \
+            -resultBundlePath build/ExercisePickerUI.xcresult \
+            -only-testing:PivotUITests/PivotInteractionTests/testTrainingRevisionStatisticsAndOfflineExtraPickerAreReachable \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- \
+            CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            "CODE_SIGN_ENTITLEMENTS=$PWD/Scripts/simulator-keychain.entitlements" test \
+            2>&1 | tee build/pilot-evidence/ui.log
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "Scripts")
+          from ui_release_shards import verify_log
+          log = Path("build/pilot-evidence/ui.log").read_text()
+          assert "** TEST SUCCEEDED **" in log
+          assert verify_log(log, ["PivotInteractionTests/testTrainingRevisionStatisticsAndOfflineExtraPickerAreReachable"]) == 1
+          PY
+      - name: Export simulator screenshots
+        if: always()
+        run: |
+          if [ -d build/ExercisePickerUI.xcresult ]; then
+            xcrun xcresulttool export attachments --path build/ExercisePickerUI.xcresult \
+              --output-path build/pilot-evidence/screenshots
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Pivot-exercise-search-pilot-evidence
+          path: build/pilot-evidence/
+          if-no-files-found: error
+          retention-days: 7

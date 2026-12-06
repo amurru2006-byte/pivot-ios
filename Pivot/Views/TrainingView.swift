@@ -411,6 +411,7 @@ struct TrainingSessionView: View {
     @State private var sharing = false
     @State private var hasStarted: Bool
     @State private var selectingExercise = false
+    @State private var exerciseSearch = ExerciseSearchState()
     @State private var replacementID: String?
     @State private var applyToPlan = false
     @State private var revealedSetID: UUID?
@@ -509,8 +510,10 @@ struct TrainingSessionView: View {
                 TrainingConcernEditor(target: target, additionalExercises: session.exercises.map(\.exercise))
             }
             .sheet(isPresented: $selectingExercise) {
-                ExercisePickerView { exercise in changeExercise(exercise); selectingExercise = false }
+                ExercisePickerView(search: $exerciseSearch) { exercise in changeExercise(exercise); selectingExercise = false }
+                    .id(session.id)
             }
+            .onChange(of: session.id) { _, _ in exerciseSearch = ExerciseSearchState() }
             .onDisappear { startTask?.cancel(); save() }
             .onChange(of: scenePhase) { _, phase in if phase != .active { save() } }
             .sheet(isPresented: $sharing) { if let export { TrainingReportPreview(url: export) } }
@@ -688,6 +691,8 @@ struct TrainingSessionView: View {
             }
             if let guide = store.data.training?.technicalGuides?.guide(for: exercise) {
                 TrainingGuideDisclosure(exercise: exercise, guide: guide)
+            } else if let media = ExercisePilotMedia.match(exercise) {
+                ExercisePilotMediaDisclosure(media: media)
             }
             let coachNotes = TrainingCoachNotes.visible(exercise)
             if !coachNotes.isEmpty {

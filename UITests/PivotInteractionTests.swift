@@ -732,8 +732,77 @@ final class PivotInteractionTests: XCTestCase {
         XCTAssertTrue(extra.isHittable)
         if recoveryBar.exists { XCTAssertLessThan(extra.frame.maxY, recoveryBar.frame.minY - 8) }
         extra.tap()
-        XCTAssertTrue(app.navigationBars["Scegli esercizio"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "884")).firstMatch.waitForExistence(timeout: 8))
+        let picker = app.navigationBars["Aggiungi esercizio"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 8))
+        let all = app.buttons["exercise-search-all"]
+        scrollControlIntoView(all, in: app)
+        XCTAssertTrue(all.label.contains("884"))
+        let pushes = app.buttons["exercise-search-family-Spinte"]
+        scrollControlIntoView(pushes, in: app); pushes.tap()
+        let bodyweight = app.buttons["exercise-search-bodyweight"]
+        scrollControlIntoView(bodyweight, in: app); bodyweight.tap()
+        let query = app.textFields["exercise-search-query"]
+        XCTAssertTrue(query.waitForExistence(timeout: 8)); query.tap(); query.typeText("push up")
+        let keyboardDone = app.buttons["pivot-keyboard-done"]
+        XCTAssertTrue(keyboardDone.waitForExistence(timeout: 8)); keyboardDone.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        func topVisibleResult() -> String? {
+            let top = query.frame.maxY
+            let bottom = app.frame.maxY
+            let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "exercise-search-result-"))
+            let visible = cards.allElementsBoundByIndex.map { ($0.identifier, $0.frame) }.filter {
+                !$0.1.isEmpty && $0.1.maxY > top + 8 && $0.1.minY < bottom - 8
+            }
+            return visible.min {
+                abs($0.1.minY - $1.1.minY) < 2 ? $0.1.minX < $1.1.minX : $0.1.minY < $1.1.minY
+            }?.0
+        }
+        let pushUps = app.buttons["exercise-search-result-Piegamenti"]
+        scrollControlIntoView(pushUps, in: app)
+        let expectedRow = topVisibleResult()
+        XCTAssertNotNil(expectedRow, "La ricerca deve mostrare una riga di risultati prima dell’aggiunta")
+        let resultsImage = XCTAttachment(screenshot: app.screenshot())
+        resultsImage.name = "exercise-picker-filtered"; resultsImage.lifetime = .keepAlways; add(resultsImage)
+        pushUps.tap()
+        XCTAssertTrue(app.navigationBars["Piegamenti"].waitForExistence(timeout: 8))
+        let incline = app.buttons["exercise-search-choice-catalog:Incline_Push-Up"]
+        scrollControlIntoView(incline, in: app); incline.tap()
+        let zoom = app.buttons["exercise-pilot-zoom"]
+        XCTAssertTrue(zoom.waitForExistence(timeout: 8))
+        let mediaImage = XCTAttachment(screenshot: app.screenshot())
+        mediaImage.name = "exercise-picker-incline-media"; mediaImage.lifetime = .keepAlways; add(mediaImage)
+        let reps = app.textFields["exercise-repetitions"]
+        scrollControlIntoView(reps, in: app); reps.tap(); reps.typeText("8")
+        XCTAssertTrue(keyboardDone.waitForExistence(timeout: 8)); keyboardDone.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        let addExercise = app.buttons["Usa questo esercizio"]
+        scrollControlIntoView(addExercise, in: app); addExercise.tap()
+        XCTAssertTrue(app.navigationBars["Allenamento"].waitForExistence(timeout: 8))
+
+        scrollControlIntoView(extra, in: app); extra.tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 8))
+        XCTAssertEqual(query.value as? String, "push up")
+        let restoredPredicate = NSPredicate { _, _ in topVisibleResult() == expectedRow }
+        let rowWait = XCTNSPredicateExpectation(predicate: restoredPredicate, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [rowWait], timeout: 12), .completed, "Riga attesa: \(expectedRow ?? "")")
+        XCTAssertEqual(app.buttons["exercise-search-remove-family"].label, "Rimuovi filtro Spinte")
+        XCTAssertEqual(app.buttons["exercise-search-remove-equipment"].label, "Rimuovi filtro Corpo libero")
+        let reopenedImage = XCTAttachment(screenshot: app.screenshot())
+        reopenedImage.name = "exercise-picker-reopened"; reopenedImage.lifetime = .keepAlways; add(reopenedImage)
+        let removeBodyweight = app.buttons["exercise-search-remove-equipment"]
+        scrollControlIntoView(removeBodyweight, in: app); removeBodyweight.tap()
+        XCTAssertTrue(app.buttons["exercise-search-remove-family"].exists)
+        XCTAssertEqual(query.value as? String, "push up")
+        let reset = app.buttons["exercise-search-reset"]
+        scrollControlIntoView(reset, in: app); reset.tap()
+        XCTAssertTrue(pushes.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["exercise-search-remove-family"].exists)
+        let resetQuery = query.value as? String
+        XCTAssertTrue(resetQuery == nil || resetQuery == "" || resetQuery == query.placeholderValue)
+        let resetImage = XCTAttachment(screenshot: app.screenshot())
+        resetImage.name = "exercise-picker-reset"; resetImage.lifetime = .keepAlways; add(resetImage)
+        app.buttons["Annulla"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Incline Push-Up")).firstMatch.exists)
     }
     func testWeeklyHabitAndOneReceiptForPreviousLessonPersist() {
         continueAfterFailure = false

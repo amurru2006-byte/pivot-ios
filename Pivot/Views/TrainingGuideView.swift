@@ -89,7 +89,11 @@ private struct TrainingGuideCatalogFallback: View {
 
     var body: some View {
         Group {
-            if ExerciseCatalog.hasBenchIllustration(exercise) {
+            if let media = ExercisePilotMedia.match(exercise) {
+                ExercisePilotMediaCard(media: media)
+            } else if ExercisePilotMedia.isPilot(exercise) {
+                ExercisePilotThumbnail(media: nil, height: 100)
+            } else if ExerciseCatalog.hasBenchIllustration(exercise) {
                 Button { zoom = true } label: { bench.resizable().scaledToFit().frame(maxHeight: 180) }
                     .buttonStyle(.plain).accessibilityLabel("Ingrandisci illustrazione del catalogo")
             } else if let url = entry?.photoURL {
@@ -107,6 +111,7 @@ private struct TrainingGuideCatalogFallback: View {
                 }
             }
         }.task(id: exercise.canonicalID) {
+            guard !ExercisePilotMedia.isPilot(exercise) else { return }
             if let entries = try? await ExerciseCatalogLoader.shared.entries(), !Task.isCancelled {
                 entry = ExerciseCatalog.match(exercise, in: entries)
             }
@@ -231,7 +236,7 @@ private struct TrainingGuideMediaView: View {
     }
 }
 
-private struct TrainingGuideZoom: View {
+struct TrainingGuideZoom: View {
     @Environment(\.dismiss) private var dismiss
     let image: Image
     let caption: String
