@@ -24,7 +24,9 @@ final class TrainingProgramProtectionInteractionTests: XCTestCase {
         let activate = app.buttons["Usa questo programma"]; reveal(activate, in: app); activate.tap()
         let activation = app.alerts.buttons["Conferma attivazione"]
         XCTAssertTrue(activation.waitForExistence(timeout: 8)); activation.tap()
-        reveal(app.staticTexts["Programma attivo · V2"], in: app, up: false)
+        // The program selector is above the active program card. After
+        // confirmation, scroll toward that card instead of back to the top.
+        reveal(app.staticTexts["Programma attivo · V2"], in: app)
         XCTAssertTrue(app.staticTexts["Programma attivo · V2"].waitForExistence(timeout: 8))
         return app
     }
