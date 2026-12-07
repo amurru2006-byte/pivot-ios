@@ -717,6 +717,25 @@ final class PivotInteractionTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Progressi"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Principali: Pettorali"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
+        verifyExtraExercisePicker(in: app)
+    }
+
+    func testExtraExercisePickerRestoresFiltersAndResets() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--interaction-test", "--training-test", "--training-edit-test"]
+        app.launch()
+        let gym = app.tabBars.buttons["Palestra"]
+        XCTAssertTrue(gym.waitForExistence(timeout: 15)); gym.tap()
+        let importer = app.buttons["import-training-fixture"]
+        for _ in 0..<10 { if importer.isHittable { break }; app.swipeUp() }
+        XCTAssertTrue(importer.isHittable); importer.tap()
+        let confirm = app.buttons["Usa questa scheda"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 8)); confirm.tap()
+        verifyExtraExercisePicker(in: app)
+    }
+
+    private func verifyExtraExercisePicker(in app: XCUIApplication) {
         let day = app.buttons["workout-day-test-a"]
         scrollControlIntoView(day, in: app); day.tap()
         XCTAssertTrue(app.buttons["Inizia allenamento"].waitForExistence(timeout: 5)); app.buttons["Inizia allenamento"].tap()
