@@ -1090,7 +1090,10 @@ final class PivotInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Condividi PDF"].exists)
         app.buttons["Chiudi"].tap()
         XCTAssertTrue(app.staticTexts["Allenamento terminato"].waitForExistence(timeout: 4))
-        app.terminate(); app.launch(); app.tabBars.buttons["Palestra"].tap()
+        app.terminate(); app.launch()
+        let gymAfterRelaunch = app.tabBars.buttons.matching(identifier: "Palestra").firstMatch
+        XCTAssertTrue(gymAfterRelaunch.waitForExistence(timeout: 20))
+        gymAfterRelaunch.tap()
         let reopened = app.buttons["workout-day-test-a"]
         XCTAssertTrue(reopened.waitForExistence(timeout: 5)); reopened.tap()
         // A fresh unlinked workout proposes the completed session's load, not a completed set.

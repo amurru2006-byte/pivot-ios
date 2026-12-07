@@ -91,7 +91,7 @@ final class TrainingGuideInteractionTests: XCTestCase {
         let objective = app.staticTexts["Ripetere lo squat con un movimento controllato."]
         XCTAssertFalse(objective.exists)
         let guide = app.buttons["exercise-guide-squat"]
-        scrollControlIntoView(guide, in: app); guide.tap()
+        revealGuideControl(guide, in: app); guide.tap()
         XCTAssertTrue(objective.waitForExistence(timeout: 8))
         let duringGuide = countdown.label
         let tick = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", duringGuide), object: countdown)
@@ -120,7 +120,7 @@ final class TrainingGuideInteractionTests: XCTestCase {
         app.terminate(); app.launch(); XCTAssertTrue(gym.waitForExistence(timeout: 15)); gym.tap()
         XCTAssertTrue(day.waitForExistence(timeout: 10)); scrollControlIntoView(day, in: app); day.tap()
         XCTAssertTrue(app.staticTexts["Allenamento in corso"].waitForExistence(timeout: 10))
-        scrollControlIntoView(guide, in: app); guide.tap()
+        revealGuideControl(guide, in: app); guide.tap()
         XCTAssertTrue(objective.waitForExistence(timeout: 8))
         XCTAssertTrue(zoom.waitForExistence(timeout: 8))
     }
