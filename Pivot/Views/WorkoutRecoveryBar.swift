@@ -1,4 +1,44 @@
 import SwiftUI
+import UIKit
+
+/// The timer consumes the bottom inset, directly above the system keyboard.
+/// The dismissal button extends above it without a hit-testing backdrop.
+struct WorkoutKeyboardDock<Content: View>: View {
+    let showDone: Bool
+    @ViewBuilder var content: Content
+    private let doneHeight: CGFloat = 44
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if showDone {
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0).allowsHitTesting(false)
+                    Button {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    } label: {
+                        Text("Fine").font(.body.weight(.semibold))
+                            .frame(minWidth: 56, minHeight: doneHeight)
+                            .foregroundStyle(PivotTheme.accent)
+                            .background(PivotTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .accessibilityIdentifier("pivot-keyboard-done")
+                }.padding(.trailing, 16)
+            }
+            content
+        }.padding(.top, showDone ? -doneHeight : 0)
+    }
+
+    static func keyboardIsDocked(_ notification: Notification) -> Bool {
+        guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+              let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                .filter({ $0.activationState == .foregroundActive })
+                .flatMap(\.windows).first(where: \.isKeyWindow) else { return false }
+        let local = window.convert(frame, from: window.screen.coordinateSpace)
+        let overlap = window.bounds.intersection(local)
+        return !overlap.isNull && overlap.height > 1 && overlap.width >= window.bounds.width * 0.75
+    }
+}
 
 /// Inserted into the safe area, not the scrolling list: even the final exercise
 /// has the same reachable controls, and the last rows remain unobscured.
@@ -33,7 +73,7 @@ struct WorkoutRecoveryBar: View {
                     Spacer(minLength: 0)
                     audioControl
                     control("chevron.up", label: "Espandi controlli allenamento", id: "workout-rest-expand", action: { setMinimized(false) })
-                }.frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                }.frame(maxWidth: .infinity, minHeight: 44)
             } else {
                 expandedControls
             }

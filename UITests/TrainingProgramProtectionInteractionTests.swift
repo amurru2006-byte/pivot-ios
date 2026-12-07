@@ -20,7 +20,10 @@ final class TrainingProgramProtectionInteractionTests: XCTestCase {
         let setup = app.buttons["program-protection-fixture"]; reveal(setup, in: app); setup.tap()
         reveal(app.staticTexts["Protezione pronta"], in: app)
         XCTAssertTrue(app.staticTexts["Protezione pronta"].waitForExistence(timeout: 12))
-        let activate = app.buttons["Usa questo programma"]; reveal(activate, in: app, up: false); activate.tap()
+        let selector = app.buttons["training-plan-selector"]; reveal(selector, in: app, up: false); selector.tap()
+        let activate = app.buttons["Usa questo programma"]; reveal(activate, in: app); activate.tap()
+        let activation = app.alerts.buttons["Conferma attivazione"]
+        XCTAssertTrue(activation.waitForExistence(timeout: 8)); activation.tap()
         reveal(app.staticTexts["Programma attivo · V2"], in: app, up: false)
         XCTAssertTrue(app.staticTexts["Programma attivo · V2"].waitForExistence(timeout: 8))
         return app

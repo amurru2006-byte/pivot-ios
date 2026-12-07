@@ -1,55 +1,10 @@
 import SwiftUI
 
-struct TrainingProgramSelector: View {
-    @EnvironmentObject private var store: PivotStore
-    @State private var activating = false
-    @State private var message: String?
-    private var library: TrainingLibrary { store.data.training ?? .init() }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            plans(title: "PROGRAMMI MULTI-SETTIMANA / V2", values: library.plans.filter { $0.program != nil })
-            plans(title: "SCHEDE LEGACY / V1", values: library.plans.filter { $0.program == nil })
-            if let message { Text(message).foregroundStyle(PivotTheme.amber) }
-        }.disabled(activating || store.locked || store.isRestoring)
-    }
-    private func plans(title: String, values: [TrainingPlan]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if !values.isEmpty { Text(title).font(.caption.bold()).foregroundStyle(PivotTheme.muted) }
-            ForEach(values) { plan in
-                PivotCard {
-                    Text((library.activePlanID == plan.id ? "Attivo: " : "") + (plan.program?.name ?? plan.payload.name)).font(.headline)
-                    Text(library.activePlanID == plan.id ? "ATTIVO" : "IMPORTATO · NON ATTIVO")
-                        .foregroundStyle(library.activePlanID == plan.id ? PivotTheme.accent : PivotTheme.amber)
-                        .accessibilityIdentifier("program-state-\(plan.id)")
-                    if let program = plan.program,
-                       let week = program.weeks.first(where: { $0.id == plan.selectedWeekID }) {
-                        Text("W\(week.weekNumber) / \(program.weeks.count) · \(week.phase.label)").font(.caption)
-                    }
-                    if library.activePlanID != plan.id {
-                        Text("Le nuove sessioni useranno questo programma solo dopo l’attivazione. Lo storico e le sedute in corso restano intatti.").font(.caption)
-                        Button(plan.program == nil ? "Usa questa scheda" : "Usa questo programma") {
-                            activating = true
-                            Task { @MainActor in
-                                defer { activating = false }
-                                do {
-                                    try await store.activateTrainingPlan(plan.id)
-                                    message = "Programma attivo salvato: " + (plan.program?.name ?? plan.payload.name)
-                                } catch { message = "Attivazione su disco non confermata: controlla lo stato di salvataggio prima di chiudere Pivot." }
-                            }
-                        }.buttonStyle(PivotSecondaryButton()).accessibilityIdentifier("activate-program-\(plan.id)")
-                    }
-                }
-            }
-        }
-    }
-}
-
 struct TrainingIdentityImportReview: View {
     @EnvironmentObject private var store: PivotStore
     let source: TrainingPlan
     let finished: () -> Void
     @State private var overrides: [String: String] = [:]
-    @State private var message: String?
     private var library: TrainingLibrary { store.data.training ?? .init() }
     private var candidates: [TrainingExercise] {
         var seen = Set<String>()
@@ -65,7 +20,7 @@ struct TrainingIdentityImportReview: View {
                 if let original = source.program {
                     Section("Programma") {
                         Text(original.name).font(.headline)
-                        Text("L’importazione salva il programma. Per attivarlo premi poi Usa questo programma in Palestra; le sessioni precedenti restano intatte.").font(.caption)
+                        Text("Controlla l’anteprima. Dopo il salvataggio puoi scegliere una settimana e confermare l’attivazione.").font(.caption)
                         Text("\(original.weeks.count) settimane · \(original.weeks.reduce(0) { $0 + $1.days.count }) sedute")
                         ForEach(original.trainingMaxes.keys.sorted(), id: \.self) { key in
                             Text("TM iniziale \(key): \(original.trainingMaxes[key]!.formatted()) kg")
@@ -93,12 +48,11 @@ struct TrainingIdentityImportReview: View {
                         if let guides = source.pendingGuideChanges {
                             Text("\(guides.guides.count) guide tecniche · \(guides.assets?.count ?? 0) media incorporati").font(.caption)
                         }
-                        Button(source.pendingGuideChanges == nil ? "Conferma e importa programma V2" : "Conferma e importa programma e guide") { install(program) }
-                            .disabled(store.locked || store.isRestoring)
                     } else { Text("Corrispondenze o prescrizioni non valide: correggi prima di importare.") }
                 }
-                if let message { Text(message).foregroundStyle(PivotTheme.amber) }
-                Button("Annulla", role: .cancel) { finished() }
+                TrainingImportActions(source: source,
+                    saveLabel: source.pendingGuideChanges == nil ? "Conferma e importa programma V2" : "Conferma e importa programma e guide",
+                    prepared: preparedPlan, finished: finished)
             }.navigationTitle("Conferma identità V2")
         }
     }
@@ -107,17 +61,16 @@ struct TrainingIdentityImportReview: View {
             .first(where: { $0.id == match.occurrenceID && $0.name == match.sourceName }) else { return match }
         return TrainingIdentity.match(original, library: library, overrideID: id)
     }
-    private func install(_ shown: TrainingProgram) {
-        do {
-            guard let current = program, current == shown else { throw TrainingError.invalidPlan }
-            var plan = source; plan.program = shown
-            if let updates = source.pendingGuideChanges, let original = source.program {
-                plan.pendingGuideChanges = try TrainingGuideImport.remap(updates, from: original, to: shown)
-            }
-            guard let week = shown.weeks.first(where: { $0.id == plan.selectedWeekID }) else { throw TrainingError.invalidPlan }
-            plan.payload = shown.projection(week)
-            try store.installTrainingPlan(plan, activate: false); finished()
-        } catch { message = "Nessun import eseguito: " + error.localizedDescription }
+    private func preparedPlan() throws -> TrainingPlan {
+        guard let shown = program else { throw TrainingError.invalidPlan }
+        var plan = source
+        plan.program = shown
+        if let updates = source.pendingGuideChanges, let original = source.program {
+            plan.pendingGuideChanges = try TrainingGuideImport.remap(updates, from: original, to: shown)
+        }
+        guard let week = shown.weeks.first(where: { $0.id == plan.selectedWeekID }) else { throw TrainingError.invalidPlan }
+        plan.payload = shown.projection(week)
+        return plan
     }
 }
 
@@ -352,6 +305,7 @@ private struct TrainingWeekEditor: View {
     let library: TrainingLibrary
     private var protectedDays: Set<String> { TrainingProgramProtection.dayIDs(planID: planID, week: protectionWeek, library: library) }
     @State private var addingToDay: Int?
+    @State private var exerciseSearch = ExerciseSearchState()
     @State private var message: String?
     var body: some View {
         Section("Settimana") {
@@ -400,26 +354,32 @@ private struct TrainingWeekEditor: View {
         Button("Aggiungi giornata") { week.days.append(.init(id: UUID().uuidString, name: "Nuova giornata", exercises: [])) }
             .disabled(week.days.count >= 14)
             .sheet(isPresented: Binding(get: { addingToDay != nil }, set: { if !$0 { addingToDay = nil } })) {
-                NavigationStack {
-                    List {
-                        Section("Stesso movimento, stesso storico") {
-                            ForEach(knownExercises) { exercise in
-                                Button(exercise.name + " · " + exercise.id) { add(exercise) }
-                            }
-                        }
-                        NavigationLink("Cerca un altro esercizio nel catalogo") {
-                            ExercisePickerView { selected in
-                                let existing = knownExercises.filter { $0.catalogID != nil && $0.catalogID == selected.catalogID }
-                                if existing.count > 1 {
-                                    message = "Più varianti già presenti: scegli il movimento dal programma per mantenere l'identità corretta."
-                                    addingToDay = nil
-                                } else { add(existing.first ?? selected) }
-                            }
-                        }
-                    }.navigationTitle("Identità del movimento")
-                }
+                exerciseSelectionSheet
             }
         if let message { Text(message).foregroundStyle(PivotTheme.amber) }
+    }
+    private var exerciseSelectionSheet: some View {
+        NavigationStack {
+            List {
+                Section("Stesso movimento, stesso storico") {
+                    ForEach(knownExercises) { exercise in
+                        Button(exercise.name + " · " + exercise.id) { add(exercise) }
+                    }
+                }
+                NavigationLink("Cerca un altro esercizio nel catalogo") {
+                    ExercisePickerView(search: $exerciseSearch, onSelect: addFromCatalog)
+                }
+            }.navigationTitle("Identità del movimento")
+        }
+    }
+    private func addFromCatalog(_ selected: TrainingExercise) {
+        let existing = knownExercises.filter { $0.catalogID != nil && $0.catalogID == selected.catalogID }
+        if existing.count > 1 {
+            message = "Più varianti già presenti: scegli il movimento dal programma per mantenere l'identità corretta."
+            addingToDay = nil
+        } else {
+            add(existing.first ?? selected)
+        }
     }
     private func add(_ selected: TrainingExercise) {
         guard let day = addingToDay, week.days.indices.contains(day), !protectedDays.contains(week.days[day].id) else { addingToDay = nil; return }

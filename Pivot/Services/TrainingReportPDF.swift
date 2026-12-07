@@ -138,7 +138,9 @@ enum TrainingReportPDF {
                         page.note("PRECEDENTE", last.sets.filter(\.done).map { TrainingReports.performance($0, exercise: last.exercise) }.joined(separator: "; "))
                     }
                     if !log.notes.isEmpty { page.note("NOTE SESSIONE / REGOLAZIONI MACCHINA", log.notes) }
-                    if let tip = library.tips[log.id], !tip.isEmpty { page.note("PROMEMORIA PERSONALI", tip) }
+                    if let tip = TrainingPersonalLibrary.tip(for: log.exercise, in: library), !tip.isEmpty {
+                        page.note("PROMEMORIA PERSONALI", tip)
+                    }
                 }
                 if !session.notes.isEmpty { page.note("NOTE ALLENAMENTO", session.notes) }
             }

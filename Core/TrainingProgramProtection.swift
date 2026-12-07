@@ -75,14 +75,24 @@ enum TrainingProgramProtection {
 enum TrainingPlanSelection {
     static func install(_ plan: TrainingPlan, activate: Bool, library: inout TrainingLibrary) throws {
         var copy = library
-        guard copy.plans.count < 6, !copy.plans.contains(where: { $0.id == plan.id }) else { throw TrainingError.invalidPlan }
+        guard copy.canAddPlan, plan.archivedAt == nil, !copy.plans.contains(where: { $0.id == plan.id }) else { throw TrainingError.invalidPlan }
         copy.plans.append(plan)
         if activate { copy.activePlanID = plan.id }
         try copy.validate(); library = copy
     }
-    static func activate(planID: UUID, confirmed: Bool, library: inout TrainingLibrary) throws {
-        guard confirmed, library.plans.contains(where: { $0.id == planID }) else { throw TrainingError.invalidPlan }
-        var copy = library; copy.activePlanID = planID
+    static func activate(planID: UUID, weekID: String? = nil, confirmed: Bool, library: inout TrainingLibrary) throws {
+        guard confirmed, let index = library.plans.firstIndex(where: { $0.id == planID }) else { throw TrainingError.invalidPlan }
+        var copy = library
+        if let weekID { try TrainingProgramEdits.selectWeek(planID: planID, weekID: weekID, library: &copy) }
+        copy.plans[index].archivedAt = nil
+        copy.activePlanID = planID
+        try copy.validate(); library = copy
+    }
+    static func archive(planID: UUID, confirmed: Bool, library: inout TrainingLibrary, now: Date = Date()) throws {
+        guard confirmed, let index = library.plans.firstIndex(where: { $0.id == planID }) else { throw TrainingError.invalidPlan }
+        var copy = library
+        copy.plans[index].archivedAt = copy.plans[index].archivedAt ?? now
+        if copy.activePlanID == planID { copy.activePlanID = nil }
         try copy.validate(); library = copy
     }
     static func makeActiveSession(planID: UUID, dayID: String, expectedWeekID: String?,

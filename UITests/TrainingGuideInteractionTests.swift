@@ -65,9 +65,12 @@ final class TrainingGuideInteractionTests: XCTestCase {
         XCTAssertTrue(mediaSummary.exists)
         let confirm = app.buttons["Conferma e importa programma e guide"]
         scrollControlIntoView(confirm, in: app); confirm.tap()
-        XCTAssertTrue(review.waitForNonExistence(timeout: 15))
         let activate = app.buttons["Usa questo programma"]
+        XCTAssertTrue(activate.waitForExistence(timeout: 15))
         scrollControlIntoView(activate, in: app); activate.tap()
+        let activation = app.alerts.buttons["Conferma attivazione"]
+        XCTAssertTrue(activation.waitForExistence(timeout: 8)); activation.tap()
+        XCTAssertTrue(review.waitForNonExistence(timeout: 15))
         XCTAssertTrue(day.waitForExistence(timeout: 10)); scrollControlIntoView(day, in: app); day.tap()
         let start = app.buttons["Inizia allenamento"]
         if start.exists { scrollControlIntoView(start, in: app); start.tap() }

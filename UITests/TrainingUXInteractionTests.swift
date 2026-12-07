@@ -1,0 +1,173 @@
+import XCTest
+
+final class TrainingUXInteractionTests: XCTestCase {
+    override func tearDown() {
+        attachFailureDiagnostics(name)
+        super.tearDown()
+    }
+
+    private func startGym(layout: Bool = false) -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--interaction-test", "--training-test", "--training-ux-test"]
+        if layout { app.launchArguments.append("--training-layout-test") }
+        app.launch()
+        let gym = app.tabBars.buttons["Palestra"]
+        XCTAssertTrue(gym.waitForExistence(timeout: 20))
+        gym.tap()
+        return app
+    }
+
+    private func tap(_ element: XCUIElement, in app: XCUIApplication) {
+        scrollControlIntoView(element, in: app)
+        XCTAssertTrue(element.isHittable)
+        element.tap()
+    }
+
+    private func screenshot(_ label: String, app: XCUIApplication) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = label
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    private func openImport(in app: XCUIApplication, renamed: Bool = false) {
+        tap(app.buttons[renamed ? "import-renamed-training-fixture" : "import-training-fixture"], in: app)
+        XCTAssertTrue(app.navigationBars["Importazione"].waitForExistence(timeout: 15))
+    }
+
+    private func saveImport(in app: XCUIApplication) {
+        tap(app.buttons["training-import-save"], in: app)
+        let saved = app.staticTexts["training-import-saved-status"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 15))
+        XCTAssertEqual(saved.label, "Salvato · non attivo")
+    }
+
+    private func activate(in app: XCUIApplication) {
+        tap(app.buttons["Usa questa scheda"], in: app)
+        let confirm = app.alerts.buttons["Conferma attivazione"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+        confirm.tap()
+        XCTAssertTrue(app.navigationBars["Importazione"].waitForNonExistence(timeout: 15))
+    }
+
+    func testImportCancellationExplicitActivationRenamedReuseAndArchive() {
+        let app = startGym()
+        let gallery = app.buttons["exercise-gallery-toggle"]
+        tap(gallery, in: app)
+        XCTAssertEqual(gallery.value as? String, "0 esercizi · Aperta")
+        tap(gallery, in: app)
+        openImport(in: app)
+        tap(app.buttons["Annulla"], in: app)
+        XCTAssertTrue(app.navigationBars["Importazione"].waitForNonExistence(timeout: 8))
+        XCTAssertEqual(gallery.value as? String, "0 esercizi · Chiusa")
+        XCTAssertFalse(app.buttons["training-plan-selector"].exists)
+
+        openImport(in: app)
+        saveImport(in: app)
+        screenshot("palestra-import-saved-not-active", app: app)
+        activate(in: app)
+        XCTAssertTrue(app.buttons["workout-day-test-a"].waitForExistence(timeout: 8))
+        XCTAssertEqual(gallery.value as? String, "1 esercizio · Chiusa")
+        XCTAssertFalse(app.textFields["exercise-gallery-search"].exists)
+        tap(gallery, in: app)
+        let search = app.textFields["exercise-gallery-search"]
+        tap(search, in: app); app.typeText("esercizio test")
+        app.buttons["pivot-keyboard-done"].tap()
+        XCTAssertTrue(app.buttons["exercise-statistics-test-exercise"].exists)
+        screenshot("palestra-gallery-search", app: app)
+        tap(gallery, in: app)
+        XCTAssertFalse(app.textFields["exercise-gallery-search"].exists)
+
+        openImport(in: app, renamed: true)
+        XCTAssertTrue(app.buttons["training-import-reuse"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["training-import-update"].exists)
+        XCTAssertTrue(app.buttons["training-import-distinct"].exists)
+        screenshot("palestra-import-duplicate", app: app)
+        tap(app.buttons["training-import-reuse"], in: app)
+        XCTAssertTrue(app.staticTexts["Salvato · attivo"].waitForExistence(timeout: 15))
+        tap(app.buttons["Chiudi"], in: app)
+
+        let selector = app.buttons["training-plan-selector"]
+        tap(selector, in: app)
+        XCTAssertTrue(app.staticTexts["Attivo"].exists)
+        tap(app.buttons["Archivia scheda"], in: app)
+        let confirmArchive = app.alerts.buttons["Archivia"]
+        XCTAssertTrue(confirmArchive.waitForExistence(timeout: 8))
+        confirmArchive.tap()
+        XCTAssertTrue(app.staticTexts["Archiviati"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["workout-day-test-a"].exists)
+        XCTAssertEqual(gallery.value as? String, "1 esercizio · Chiusa")
+        screenshot("palestra-archive-menu", app: app)
+    }
+
+    func testKeyboardTimerOrderAndTransparentAreaPassesThrough() {
+        let app = startGym(layout: true)
+        openImport(in: app); saveImport(in: app); activate(in: app)
+        tap(app.buttons["workout-day-test-a"], in: app)
+        tap(app.buttons["Inizia allenamento"], in: app)
+        let kg = app.textFields["weight-test-exercise-0"]
+        let reps = app.textFields["reps-test-exercise-0"]
+        let keyboard = app.keyboards.firstMatch
+        let fine = app.buttons["pivot-keyboard-done"]
+        let timer = app.descendants(matching: .any)["workout-recovery-bar"].firstMatch
+        let collapse = app.buttons["workout-rest-collapse"]
+        let expand = app.buttons["workout-rest-expand"]
+
+        tap(kg, in: app)
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 12))
+        XCTAssertTrue(fine.waitForExistence(timeout: 8))
+        app.typeText("20")
+        assertDock(fine: fine, timer: timer, keyboard: keyboard)
+        screenshot("palestra-keyboard-timer-expanded", app: app)
+        collapse.tap()
+        XCTAssertTrue(expand.waitForExistence(timeout: 8))
+        assertDock(fine: fine, timer: timer, keyboard: keyboard)
+        screenshot("palestra-keyboard-timer-compact", app: app)
+
+        // Move the real reps field behind the transparent left side next to Fine.
+        // An app-relative tap proves the button's row does not swallow that touch.
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        for _ in 0..<8 {
+            let offset = fine.frame.midY - reps.frame.midY
+            if reps.exists && abs(offset) < 14 { break }
+            let y = (app.navigationBars["Allenamento"].frame.maxY + fine.frame.minY) / 2
+            let start = origin.withOffset(CGVector(dx: 30, dy: y - app.frame.minY))
+            let distance = min(90, max(-90, offset))
+            start.press(forDuration: 0.06, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)))
+        }
+        XCTAssertTrue(reps.exists)
+        let frame = reps.frame
+        XCTAssertTrue((fine.frame.minY + 2...fine.frame.maxY - 2).contains(frame.midY), "Reps: \(frame), Fine: \(fine.frame)")
+        XCTAssertLessThan(frame.midX, fine.frame.minX)
+        origin.withOffset(CGVector(dx: frame.midX - app.frame.minX, dy: frame.midY - app.frame.minY)).tap()
+        XCTAssertTrue(keyboard.exists)
+        app.typeText("6")
+        XCTAssertEqual(reps.value as? String, "6")
+        XCTAssertEqual(kg.value as? String, "20")
+        fine.tap()
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(fine.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(expand.isHittable); expand.tap()
+        XCTAssertTrue(collapse.waitForExistence(timeout: 8))
+
+        tap(app.buttons["set-done-test-exercise-0"], in: app)
+        let permission = app.alerts.firstMatch
+        if permission.waitForExistence(timeout: 2) {
+            for title in ["Allow", "Consenti"] where permission.buttons[title].exists {
+                permission.buttons[title].tap()
+                break
+            }
+        }
+        XCTAssertTrue(app.staticTexts["workout-rest-countdown"].waitForExistence(timeout: 8))
+        screenshot("palestra-timer-running-keyboard-closed", app: app)
+    }
+
+    private func assertDock(fine: XCUIElement, timer: XCUIElement, keyboard: XCUIElement,
+                            file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(fine.isHittable, file: file, line: line)
+        XCTAssertTrue(timer.exists, file: file, line: line)
+        XCTAssertLessThanOrEqual(fine.frame.maxY, timer.frame.minY + 3, file: file, line: line)
+        XCTAssertLessThanOrEqual(timer.frame.maxY, keyboard.frame.minY + 3, file: file, line: line)
+    }
+}

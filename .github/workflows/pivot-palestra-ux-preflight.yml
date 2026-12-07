@@ -1,0 +1,129 @@
+name: Pivot Palestra UX Preflight
+on:
+  push:
+    branches: ['codex/pivot-palestra-ux-preflight']
+permissions:
+  contents: read
+jobs:
+  palestra:
+    runs-on: macos-15-intel
+    timeout-minutes: 100
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      CORE_FOCUS: TrainingUXTests|ExerciseDiscoveryTests
+      CORE_REGRESSION: TrainingProgramTests|TrainingProgramProtectionTests|TrainingGuideTests|TrainingIdentityTests|TrainingHistoryTests|TrainingEffortTimingTests|TrainingWorkoutContextTests|WorkoutRestAlarmTests|WorkoutRestChimeTests|InterfaceAndTrainingTests|StrengthProgressionTests
+      UI_FOCUS: |
+        TrainingUXInteractionTests/testImportCancellationExplicitActivationRenamedReuseAndArchive
+        TrainingUXInteractionTests/testKeyboardTimerOrderAndTransparentAreaPassesThrough
+        PivotInteractionTests/testExtraExercisePickerRestoresFiltersAndResets
+      UI_REGRESSION: |
+        PivotInteractionTests/testTrainingRevisionStatisticsAndOfflineExtraPickerAreReachable
+        PivotInteractionTests/testTrainingPDFImportSetLoggingAndPersistence
+        TrainingProgramInteractionTests/testV2ReviewConfirmationPersistsWithoutStartingASession
+        TrainingProgramProtectionInteractionTests/testExplicitV2ActivationSurvivesRelaunchAndNewSessionShowsV2
+        TrainingGuideInteractionTests/testImportedGuideDisplaysOfflineAndDoesNotInterruptWorkout
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify Xcode and prepare Pivot
+        run: |
+          mkdir -p build/palestra-evidence
+          xcodebuild -version | tee build/palestra-evidence/xcode-version.txt
+          grep -Fxq 'Xcode 26.3' build/palestra-evidence/xcode-version.txt
+          grep -Fxq 'Build version 17C529' build/palestra-evidence/xcode-version.txt
+          bash Scripts/prepare-ios-ci.sh 2>&1 | tee build/palestra-evidence/prepare.log
+      - name: Run focused Core tests
+        run: swift test --filter "$CORE_FOCUS" 2>&1 | tee build/palestra-evidence/core-focus.log
+      - name: Compile Pivot for iPhone without signing
+        run: |
+          xcodebuild -project Pivot.xcodeproj -scheme Pivot -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build \
+            2>&1 | tee build/palestra-evidence/iphone-build.log
+      - name: Select iOS 26.2 simulator and build UITests
+        run: |
+          xcrun simctl list devices available -j |
+            jq '{devices: {"com.apple.CoreSimulator.SimRuntime.iOS-26-2": .devices["com.apple.CoreSimulator.SimRuntime.iOS-26-2"]}}' \
+            > build/palestra-simulators.json
+          selected="$(python3 Scripts/select_simulator.py build/palestra-simulators.json --metadata-out build/palestra-evidence/simulator.json)"
+          echo "PIVOT_SIMULATOR=$selected" >> "$GITHUB_ENV"
+          xcodebuild -project Pivot.xcodeproj -scheme Pivot -configuration Debug \
+            -destination "platform=iOS Simulator,id=$selected" -derivedDataPath build/PalestraSimulator \
+            -parallel-testing-enabled NO -jobs 2 'OTHER_SWIFT_FLAGS=$(inherited) -j2' ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- \
+            CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            "CODE_SIGN_ENTITLEMENTS=$PWD/Scripts/simulator-keychain.entitlements" build-for-testing \
+            2>&1 | tee build/palestra-evidence/simulator-build.log
+          find build/PalestraSimulator/Build/Products -maxdepth 1 -name '*.xctestrun' -type f > build/palestra-xctestruns.txt
+          test "$(wc -l < build/palestra-xctestruns.txt)" -eq 1
+      - name: Run focused UI tests
+        run: |
+          cases=()
+          while IFS= read -r test; do
+            if [ -n "$test" ]; then cases+=("-only-testing:PivotUITests/$test"); fi
+          done <<< "$UI_FOCUS"
+          test "${#cases[@]}" -eq 3
+          xcodebuild test-without-building -xctestrun "$(cat build/palestra-xctestruns.txt)" \
+            -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
+            -resultBundlePath build/PalestraFocus.xcresult "${cases[@]}" \
+            2>&1 | tee build/palestra-evidence/ui-focus.log
+      - name: Run Core regressions for imports, identity and recovery
+        run: swift test --filter "$CORE_REGRESSION" 2>&1 | tee build/palestra-evidence/core-regression.log
+      - name: Run UI regressions for import, guides and workout
+        run: |
+          cases=()
+          while IFS= read -r test; do
+            if [ -n "$test" ]; then cases+=("-only-testing:PivotUITests/$test"); fi
+          done <<< "$UI_REGRESSION"
+          test "${#cases[@]}" -eq 5
+          xcodebuild test-without-building -xctestrun "$(cat build/palestra-xctestruns.txt)" \
+            -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
+            -resultBundlePath build/PalestraRegression.xcresult "${cases[@]}" \
+            2>&1 | tee build/palestra-evidence/ui-regression.log
+      - name: Verify exact test cases and totals
+        run: |
+          python3 - <<'PY'
+          import json, os, re, runpy, sys
+          from pathlib import Path
+          sys.path.insert(0, "Scripts")
+          from ui_release_shards import verify_log
+          verify_core = runpy.run_path("Scripts/document_test_gates.py")["verify"]
+          evidence = Path("build/palestra-evidence")
+          counts = {}
+          for phase in ("focus", "regression"):
+              suites = os.environ["CORE_" + phase.upper()].split("|")
+              cases = []
+              for suite in suites:
+                  tests = re.findall(r"^\s*func (test\w+)\s*\(", Path(f"Tests/PivotCoreTests/{suite}.swift").read_text(), re.M)
+                  assert tests and len(tests) == len(set(tests))
+                  cases.extend((suite, test) for test in tests)
+              core = (evidence / f"core-{phase}.log").read_text()
+              counts[f"core_{phase}"] = verify_core(core, cases)
+              totals = re.findall(r"Executed (\d+) tests, with 0 failures", core)
+              assert totals and totals[-1] == str(len(cases))
+              ui = (evidence / f"ui-{phase}.log").read_text()
+              assert "** TEST SUCCEEDED **" in ui
+              counts[f"ui_{phase}"] = verify_log(ui, os.environ["UI_" + phase.upper()].split())
+          print(counts)
+          (evidence / "test-counts.json").write_text(json.dumps(counts) + "\n")
+          PY
+      - name: Export simulator screenshots and diagnostics
+        if: always()
+        run: |
+          for case in Focus Regression; do
+            if [ -d "build/Palestra$case.xcresult" ]; then
+              xcrun xcresulttool export attachments --path "build/Palestra$case.xcresult" \
+                --output-path "build/palestra-evidence/screenshots-$case"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Pivot-palestra-ux-evidence
+          path: build/palestra-evidence/
+          if-no-files-found: error
+          retention-days: 7

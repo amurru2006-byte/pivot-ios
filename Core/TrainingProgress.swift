@@ -1,6 +1,11 @@
 import Foundation
 
 struct ExercisePerformance: Identifiable {
+    struct Segment: Identifiable {
+        let exercise: TrainingExercise
+        let sets: [TrainingSet]
+        var id: String { exercise.id }
+    }
     var id: UUID
     var date: Date
     var sets: [TrainingSet]
@@ -11,6 +16,7 @@ struct ExercisePerformance: Identifiable {
     var bestHold: Int = 0
     var totalHold: Int = 0
     var phase: TrainingPhase? = nil
+    var segments: [Segment] = []
 }
 
 struct ExerciseProgress {
@@ -27,8 +33,8 @@ struct ExerciseProgress {
         var sessions = library.sessions.filter { $0.end != nil }
         if let current { sessions.removeAll { $0.id == current.id }; sessions.append(current) }
         var performances: [ExercisePerformance] = []
+        let targetID = exercise?.canonicalID ?? TrainingIdentity.allExercises(library).first(where: { $0.id == exerciseID })?.canonicalID ?? exerciseID
         for session in sessions {
-            let targetID = exercise?.canonicalID ?? TrainingIdentity.allExercises(library).first(where: { $0.id == exerciseID })?.canonicalID ?? exerciseID
             for log in session.exercises where log.exercise.canonicalID == targetID {
             if let exercise, exercise.exerciseID == nil, log.exercise.exerciseID == nil,
                !TrainingRepProgression.sameIdentity(log.exercise, exercise) { continue }
@@ -48,9 +54,11 @@ struct ExerciseProgress {
             let bestHold: Int = sets.map { max($0.durationSeconds ?? 0, max($0.leftSeconds ?? 0, $0.rightSeconds ?? 0)) }.max() ?? 0
             let totalHold: Int = sets.reduce(0) { $0 + $1.holdTotal }
             let performance = ExercisePerformance(id: session.id, date: session.start, sets: sets, volume: volume, bestLoad: load,
-                estimatedMax: maximum, finished: session.end != nil, bestHold: bestHold, totalHold: totalHold, phase: session.phase)
+                estimatedMax: maximum, finished: session.end != nil, bestHold: bestHold, totalHold: totalHold, phase: session.phase,
+                segments: [.init(exercise: log.exercise, sets: sets)])
             if let index = performances.firstIndex(where: { $0.id == session.id }) {
                 performances[index].sets += performance.sets
+                performances[index].segments += performance.segments
                 performances[index].volume += performance.volume
                 performances[index].bestLoad = max(performances[index].bestLoad, performance.bestLoad)
                 performances[index].estimatedMax = [performances[index].estimatedMax, performance.estimatedMax].compactMap { $0 }.max()
@@ -66,16 +74,12 @@ struct ExerciseProgress {
 enum TrainingEdits {
     static func withSavedCatalog(_ exercise: TrainingExercise, library: TrainingLibrary) -> TrainingExercise {
         var resolved = exercise
-        let planCatalog = library.plans.lazy.flatMap { $0.program?.weeks.flatMap(\.days) ?? $0.payload.days }.flatMap { $0.exercises }
-            .first { $0.canonicalID == exercise.canonicalID && $0.catalogID != nil }?.catalogID
-        let sessionCatalog = library.sessions.lazy.flatMap { $0.exercises }
-            .first { $0.exercise.canonicalID == exercise.canonicalID && $0.exercise.catalogID != nil }?.exercise.catalogID
-        resolved.catalogID = planCatalog ?? sessionCatalog ?? exercise.catalogID
+        resolved.catalogID = TrainingPersonalLibrary.catalogID(for: exercise, in: library)
         return resolved
     }
     static func preservingCatalogChoices(in session: TrainingSession, library: TrainingLibrary) -> TrainingSession {
         var updated = session
-        for index in updated.exercises.indices {
+        for index in updated.exercises.indices where updated.exercises[index].exercise.catalogID == nil {
             updated.exercises[index].exercise = withSavedCatalog(updated.exercises[index].exercise, library: library)
         }
         return updated

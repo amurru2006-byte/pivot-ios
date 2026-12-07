@@ -1,5 +1,6 @@
 import SwiftUI
 import Charts
+import UIKit
 
 actor ExerciseCatalogLoader {
     static let shared = ExerciseCatalogLoader()
@@ -70,47 +71,76 @@ struct ExerciseGroupBar: View {
 struct ExerciseThumbnail: View {
     @EnvironmentObject private var store: PivotStore
     let exercise: TrainingExercise
-    private var displayedExercise: TrainingExercise { TrainingEdits.withSavedCatalog(exercise, library: store.data.training ?? TrainingLibrary()) }
+    @State private var guideFrame: UIImage?
     @State private var photoURL: URL?
     @State private var lookupFinished = false
-    var body: some View {
-        thumbnailContent.clipShape(RoundedRectangle(cornerRadius: 14)).accessibilityHidden(true)
-            .task(id: thumbnailIdentity) { await loadThumbnail() }
+
+    private var library: TrainingLibrary { store.data.training ?? .init() }
+    private var displayedExercise: TrainingExercise { TrainingEdits.withSavedCatalog(exercise, library: library) }
+    private var previews: [TrainingGuideAsset] {
+        TrainingPersonalLibrary.guidePreviewAssets(for: exercise, in: library.technicalGuides)
     }
     private var thumbnailIdentity: String {
-        [exercise.id, exercise.name, displayedExercise.catalogID ?? ""].joined(separator: "|")
+        [exercise.id, exercise.canonicalID, exercise.name, TrainingCatalogChoice.Key(exercise).variant,
+         displayedExercise.catalogID ?? "", previews.map(\.id).joined(separator: ",")].joined(separator: "|")
     }
+
+    var body: some View {
+        thumbnailContent.clipShape(RoundedRectangle(cornerRadius: 14))
+            .accessibilityHidden(true)
+            .task(id: thumbnailIdentity) { await loadThumbnail() }
+    }
+
     @ViewBuilder private var thumbnailContent: some View {
-        if ExerciseCatalog.hasBenchIllustration(displayedExercise) {
+        if let guideFrame {
+            Image(uiImage: guideFrame).resizable().scaledToFit().background(PivotTheme.raised)
+        } else if !lookupFinished && !previews.isEmpty {
+            fallback
+        } else if let media = ExercisePilotMedia.match(displayedExercise), let asset = media.assetName(frame: 1) {
+            Image(asset).resizable().scaledToFit().background(PivotTheme.raised)
+        } else if !ExercisePilotMedia.isPilot(displayedExercise),
+                  TrainingCatalogChoice.Key(exercise).variant.isEmpty,
+                  ExerciseCatalog.hasBenchIllustration(displayedExercise) {
             Image("ExerciseBenchPress").resizable().scaledToFit().background(.white)
         } else if let photoURL {
-            AsyncImage(url: photoURL, transaction: Transaction(animation: .easeInOut(duration: 0.2))) { phase in
-                remoteThumbnail(phase)
+            AsyncImage(url: photoURL) { phase in
+                if case .success(let image) = phase { image.resizable().scaledToFit() }
+                else { fallback }
             }.background(.white)
         } else {
             fallback
         }
     }
-    @ViewBuilder private func remoteThumbnail(_ phase: AsyncImagePhase) -> some View {
-        switch phase {
-        case .success(let image): image.resizable().scaledToFit()
-        case .failure: fallback
-        default: ProgressView().tint(PivotTheme.blue)
-        }
-    }
+
     private func loadThumbnail() async {
+        guideFrame = nil
+        photoURL = nil
+        lookupFinished = false
+        for asset in previews {
+            if let bytes = try? await store.guideMedia(asset),
+               let decoder = try? TrainingGuideFrames(bytes, gif: asset.kind == .gif),
+               let frame = try? await decoder.frame(0) {
+                guard !Task.isCancelled else { return }
+                guideFrame = UIImage(cgImage: frame.0)
+                lookupFinished = true
+                return
+            }
+            if Task.isCancelled { return }
+        }
         let resolved = displayedExercise
-        guard !ExerciseCatalog.hasBenchIllustration(resolved) else { lookupFinished = true; return }
-        if let entries = try? await ExerciseCatalogLoader.shared.entries() {
-            guard !Task.isCancelled else { return }
+        let key = TrainingCatalogChoice.Key(exercise)
+        let explicit = library.catalogChoices?.contains { $0.key == key } == true
+        if !ExercisePilotMedia.isPilot(resolved), key.variant.isEmpty || explicit,
+           let entries = try? await ExerciseCatalogLoader.shared.entries(), !Task.isCancelled {
             photoURL = ExerciseCatalog.match(resolved, in: entries)?.photoURL
         }
-        lookupFinished = true
+        if !Task.isCancelled { lookupFinished = true }
     }
+
     private var fallback: some View {
         ZStack {
             PivotTheme.raised
-            Image(systemName: lookupFinished ? "figure.strengthtraining.traditional" : "photo")
+            Image(systemName: "figure.strengthtraining.traditional")
                 .resizable().scaledToFit().padding(24).foregroundStyle(PivotTheme.blue)
         }
     }
@@ -118,53 +148,93 @@ struct ExerciseThumbnail: View {
 
 struct ExerciseGalleryView: View {
     @EnvironmentObject private var store: PivotStore
-    @State private var exercises: [TrainingExercise] = []
-    @State private var catalogByExerciseID: [String: CatalogExercise] = [:]
-    @State private var catalogReady = false
+    @State private var expanded = false
     @State private var group: ExerciseMuscleGroup = .all
-    private var visibleExercises: [TrainingExercise] { exercises.filter { group.matches(catalogByExerciseID[$0.id]) } }
+    @State private var query = ""
+    private var count: Int {
+        Set(TrainingIdentity.allExercises(store.data.training ?? .init()).map(\.canonicalID)).count
+    }
+    private var countLabel: String { count == 1 ? "1 esercizio" : "\(count) esercizi" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button { expanded.toggle() } label: {
+                HStack {
+                    SectionHeading(title: "I tuoi esercizi", detail: countLabel)
+                    Spacer()
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right").accessibilityHidden(true)
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("I tuoi esercizi")
+            .accessibilityValue(countLabel + (expanded ? " · Aperta" : " · Chiusa"))
+            .accessibilityIdentifier("exercise-gallery-toggle")
+            if expanded { ExerciseGalleryContents(group: $group, query: $query) }
+        }
+    }
+}
+
+private struct ExerciseGalleryContents: View {
+    @EnvironmentObject private var store: PivotStore
+    @Binding var group: ExerciseMuscleGroup
+    @Binding var query: String
+    @State private var movements: [TrainingPersonalLibrary.Movement] = []
+    @State private var catalog: [String: CatalogExercise] = [:]
+    @State private var ready = false
+
+    private var visible: [TrainingPersonalLibrary.Movement] {
+        let term = TrainingIdentity.normalized(query)
+        return movements.filter {
+            group.matches(catalog[$0.id]) && (term.isEmpty || $0.searchText.contains(term))
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SectionHeading(title: "I tuoi esercizi", detail: "Tocca per i progressi")
             ExerciseGroupBar(selection: $group)
+            TextField("Cerca nei tuoi esercizi", text: $query)
+                .textFieldStyle(.roundedBorder).accessibilityIdentifier("exercise-gallery-search")
+            if ready && visible.isEmpty {
+                Text("Nessun esercizio corrispondente").foregroundStyle(PivotTheme.muted)
+            }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 140))], spacing: 12) {
-                ForEach(visibleExercises) { exercise in
-                    VStack(alignment: .leading, spacing: 9) {
-                        NavigationLink { ExerciseStatisticsView(exercise: exercise) } label: {
-                            VStack(alignment: .leading, spacing: 9) {
-                            ExerciseThumbnail(exercise: exercise).frame(height: 110)
-                            Text(exercise.name).font(.subheadline.weight(.semibold)).foregroundStyle(PivotTheme.text)
-                            Text("Storico e statistiche").font(.caption).foregroundStyle(PivotTheme.muted)
-                            }
-                        }.buttonStyle(.plain).accessibilityIdentifier("exercise-statistics-\(exercise.id)")
-                        if catalogReady && catalogByExerciseID[exercise.id] == nil { ExerciseImageAssignmentButton(exercise: exercise) }
-                    }.padding(10).background(PivotTheme.surface, in: RoundedRectangle(cornerRadius: 18))
+                ForEach(visible) { movement in
+                    card(movement)
                 }
             }
         }.task(id: store.data.updatedAt) {
             let library = store.data.training ?? TrainingLibrary()
             let entries = (try? await ExerciseCatalogLoader.shared.entries()) ?? []
             let result = await Task.detached(priority: .utility) {
-                var result: [TrainingExercise] = [], seen = Set<String>()
-                let active = library.activePlan.map { [$0] } ?? []
-                let plans = active + library.plans.filter { $0.id != library.activePlanID }
-                for plan in plans {
-                    for day in plan.program?.weeks.flatMap(\.days) ?? plan.orderedDays {
-                        for exercise in day.exercises where seen.insert(exercise.id).inserted { result.append(exercise) }
-                    }
+                let movements = TrainingPersonalLibrary.movements(in: library)
+                let matched = movements.compactMap { movement in
+                    let exercise = TrainingEdits.withSavedCatalog(movement.exercise, library: library)
+                    return ExerciseCatalog.match(exercise, in: entries).map { (movement.id, $0) }
                 }
-                var historyOnly: [TrainingExercise] = []
-                for session in library.sessions.sorted(by: { $0.start < $1.start }) {
-                    for log in session.exercises where seen.insert(log.id).inserted { historyOnly.append(log.exercise) }
-                }
-                let ordered = result + historyOnly.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-                return (ordered, Dictionary(uniqueKeysWithValues: ordered.compactMap { exercise in
-                    ExerciseCatalog.match(exercise, in: entries).map { (exercise.id, $0) }
-                }))
+                return (movements, Dictionary(uniqueKeysWithValues: matched))
             }.value
             guard !Task.isCancelled else { return }
-            exercises = result.0; catalogByExerciseID = result.1; catalogReady = true
+            movements = result.0
+            catalog = result.1
+            ready = true
         }
+    }
+
+    private func card(_ movement: TrainingPersonalLibrary.Movement) -> some View {
+        let exercise = movement.exercise
+        return VStack(alignment: .leading, spacing: 9) {
+            NavigationLink { ExerciseStatisticsView(exercise: exercise, variants: movement.occurrences) } label: {
+                VStack(alignment: .leading, spacing: 9) {
+                    ExerciseThumbnail(exercise: exercise).frame(height: 110)
+                    Text(exercise.name).font(.subheadline.weight(.semibold)).foregroundStyle(PivotTheme.text)
+                    if movement.ambiguous {
+                        Text("Identità da verificare · " + movement.id).font(.caption).foregroundStyle(PivotTheme.amber)
+                    }
+                    Text("Storico e statistiche").font(.caption).foregroundStyle(PivotTheme.muted)
+                }
+            }.buttonStyle(.plain).accessibilityIdentifier("exercise-statistics-\(exercise.id)")
+            if ready && catalog[movement.id] == nil { ExerciseImageAssignmentButton(exercise: exercise) }
+        }.padding(10).background(PivotTheme.surface, in: RoundedRectangle(cornerRadius: 18))
     }
 }
 
@@ -183,7 +253,7 @@ struct ExerciseImageAssignmentButton: View {
             ExerciseImagePickerView(exercise: exercise) { entry in
                 do {
                     var library = store.data.training ?? TrainingLibrary()
-                    try TrainingEdits.associateCatalog(exerciseID: exercise.id, catalogID: entry.id, library: &library)
+                    try TrainingPersonalLibrary.associate(exercise, catalogID: entry.id, library: &library)
                     if store.change({ $0.training = library }) { message = "Immagine associata." }
                 } catch { message = "Non sono riuscito ad associare l'immagine." }
                 choosing = false
@@ -263,25 +333,48 @@ struct ExerciseStatisticsView: View {
     @EnvironmentObject private var store: PivotStore
     let exercise: TrainingExercise
     var current: TrainingSession? = nil
+    var variants: [TrainingExercise] = []
+    @State private var selectedVariant: TrainingCatalogChoice.Key?
     @State private var progress = ExerciseProgress(performances: [])
     @State private var repProgression: TrainingRepProgression?
     @State private var catalogEntry: CatalogExercise?
     @State private var catalogReady = false
-    private var displayedExercise: TrainingExercise { TrainingEdits.withSavedCatalog(exercise, library: store.data.training ?? TrainingLibrary()) }
+    private var availableVariants: [TrainingExercise] {
+        var seen = Set<TrainingCatalogChoice.Key>()
+        return ([exercise] + variants).filter { seen.insert(TrainingCatalogChoice.Key($0)).inserted }
+    }
+    private var selectedExercise: TrainingExercise {
+        availableVariants.first { TrainingCatalogChoice.Key($0) == selectedVariant } ?? exercise
+    }
+    private var displayedExercise: TrainingExercise {
+        TrainingEdits.withSavedCatalog(selectedExercise, library: store.data.training ?? TrainingLibrary())
+    }
     var body: some View {
         PivotScreen {
             PivotHeader(title: exercise.name, subtitle: "Solo serie fatte · stesso esercizio e stesso identificativo.")
             if let repProgression { TrainingRepProgressionCard(exercise: exercise, result: repProgression) }
-            ExerciseThumbnail(exercise: exercise).frame(maxWidth: .infinity).frame(height: 210)
-            if catalogReady && catalogEntry == nil { ExerciseImageAssignmentButton(exercise: exercise) }
+            if availableVariants.count > 1 {
+                Picker("Variante per guida e immagine", selection: Binding(
+                    get: { selectedVariant ?? TrainingCatalogChoice.Key(exercise) }, set: { selectedVariant = $0 }
+                )) {
+                    ForEach(Array(availableVariants.enumerated()), id: \.offset) { _, variant in
+                        Text(variant.variantLabel.isEmpty ? variant.name : variant.variantLabel)
+                            .tag(TrainingCatalogChoice.Key(variant))
+                    }
+                }
+            }
+            ExerciseThumbnail(exercise: selectedExercise).frame(maxWidth: .infinity).frame(height: 210)
+            if catalogReady && catalogEntry == nil { ExerciseImageAssignmentButton(exercise: selectedExercise) }
             if let entry = catalogEntry {
                 PivotCard {
                     Text("Principali: \(entry.muscleSummary)").font(.subheadline.weight(.semibold))
                     if !entry.secondaryMuscles.isEmpty { Text("Secondari: \(entry.secondarySummary)").font(.caption).foregroundStyle(PivotTheme.muted) }
                     Text(entry.equipmentLabel).font(.caption).foregroundStyle(PivotTheme.blue)
-                    if let url = entry.photoURL { Link("Apri foto dimostrativa online", destination: url).font(.subheadline) }
+                    if !ExercisePilotMedia.isPilot(displayedExercise), TrainingCatalogChoice.Key(selectedExercise).variant.isEmpty, let url = entry.photoURL {
+                        Link("Apri foto dimostrativa online", destination: url).font(.subheadline)
+                    }
                 }
-            } else if ExerciseCatalog.hasBenchIllustration(exercise) {
+            } else if ExerciseCatalog.hasBenchIllustration(selectedExercise) {
                 Text("Principali: pettorali · secondari: deltoide anteriore e tricipiti.").font(.caption).foregroundStyle(PivotTheme.muted)
             }
             Text("Le aree evidenziate indicano i gruppi coinvolti, non misurano la tua attivazione. La tecnica e gli adattamenti si verificano con il coach. Le foto dimostrative della 7.3 vengono caricate da GitHub senza inviare il tuo storico.").font(.caption).foregroundStyle(PivotTheme.muted)
@@ -289,10 +382,13 @@ struct ExerciseStatisticsView: View {
             if exercise.separateSides == true && !exercise.usesDuration && exercise.prescribedSets != nil {
                 Text("Carichi sempre per lato. Il miglior carico è il massimo di un singolo lato, mai SX + DX. Il volume somma soltanto il lavoro kg·ripetizioni dei due lati; non viene stimato un 1RM bilaterale.").font(.caption).foregroundStyle(PivotTheme.muted)
             }
-            if !exercise.coachNotes.isEmpty {
-                PivotCard { Text("Indicazioni del PT").font(.headline); Text(exercise.coachNotes).font(.subheadline) }
+            if !selectedExercise.coachNotes.isEmpty {
+                PivotCard { Text("Indicazioni del PT").font(.headline); Text(selectedExercise.coachNotes).font(.subheadline) }
             }
-            if let tip = store.data.training?.tips[exercise.id], !tip.isEmpty {
+            if let guide = store.data.training?.technicalGuides?.guide(for: selectedExercise) {
+                TrainingGuideDisclosure(exercise: selectedExercise, guide: guide).id(guide.key)
+            }
+            if let tip = TrainingPersonalLibrary.tip(for: exercise, in: store.data.training ?? .init()), !tip.isEmpty {
                 PivotCard { Text("Promemoria personali").font(.headline); Text(tip).font(.subheadline) }
             }
             if progress.performances.isEmpty {
@@ -336,14 +432,20 @@ struct ExerciseStatisticsView: View {
                     PivotCard {
                         Text(DisplayDate.label(point.date, format: "d MMM yyyy") + (point.finished ? "" : " · in corso")).font(.headline)
                         Text("Fase: \(point.phase?.label ?? "non dichiarata")").font(.caption).foregroundStyle(PivotTheme.muted)
-                        Text(point.sets.map { TrainingReports.performance($0, exercise: displayedExercise) }.joined(separator: " · ")).font(.subheadline)
+                        ForEach(point.segments) { segment in
+                            if !segment.exercise.variantLabel.isEmpty {
+                                Text(segment.exercise.variantLabel).font(.caption).foregroundStyle(PivotTheme.muted)
+                            }
+                            Text(segment.sets.map { TrainingReports.performance($0, exercise: segment.exercise) }.joined(separator: " · "))
+                                .font(.subheadline)
+                        }
                         if displayedExercise.usesDuration { Text("Tenuta totale \(point.totalHold) s").font(.caption).foregroundStyle(PivotTheme.blue) }
                         else { Text("Volume \(point.volume.formatted()) kg·rep · stima \(kg(point.estimatedMax))").font(.caption).foregroundStyle(PivotTheme.blue) }
                     }
                 }
             }
         }.navigationTitle("Progressi")
-            .task(id: "\(exercise.id)|\(store.data.updatedAt.timeIntervalSince1970)|\(current?.updatedAt.timeIntervalSince1970 ?? 0)") {
+            .task(id: "\(exercise.id)|\(TrainingCatalogChoice.Key(selectedExercise).variant)|\(store.data.updatedAt.timeIntervalSince1970)|\(current?.updatedAt.timeIntervalSince1970 ?? 0)") {
                 let library = store.data.training ?? TrainingLibrary(), current = current, exercise = exercise
                 let result = await Task.detached(priority: .utility) {
                     (ExerciseProgress.calculate(exerciseID: exercise.id, library: library, current: current, exercise: exercise),
@@ -359,98 +461,26 @@ struct ExerciseStatisticsView: View {
     private func kg(_ value: Double?) -> String { value.map { "\($0.formatted(.number.precision(.fractionLength(1)))) kg" } ?? "—" }
 }
 
-struct ExercisePickerView: View {
-    @EnvironmentObject private var store: PivotStore
-    @Environment(\.dismiss) private var dismiss
-    let onSelect: (TrainingExercise) -> Void
-    @State private var entries: [CatalogExercise] = []
-    @State private var known: [TrainingExercise] = []
-    @State private var query = ""
-    @State private var group: ExerciseMuscleGroup = .all
-    @State private var equipment = ""
-    @State private var customName = ""
-    @State private var error: String?
-    private var filtered: [CatalogExercise] {
-        let search = EventCoalescer.normalized(query)
-        return entries.filter {
-            group.matches($0) && (equipment.isEmpty || $0.equipment == equipment)
-            && (search.isEmpty || EventCoalescer.normalized($0.name + " " + $0.displayName + " " + $0.muscleSummary + " " + $0.equipmentLabel).contains(search))
-        }
-    }
-    private var filteredKnown: [TrainingExercise] {
-        let search = EventCoalescer.normalized(query)
-        return known.filter { exercise in
-            let entry = ExerciseCatalog.match(exercise, in: entries)
-            return group.matches(entry) && (equipment.isEmpty || entry?.equipment == equipment)
-                && (search.isEmpty || EventCoalescer.normalized(exercise.name + " " + (entry?.muscleSummary ?? "") + " " + (entry?.equipmentLabel ?? "")).contains(search))
-        }
-    }
-    var body: some View {
-        NavigationStack {
-            List {
-                Section("Filtra il catalogo offline") {
-                    Text("Gruppo muscolare principale").font(.caption.weight(.semibold))
-                    ExerciseGroupBar(selection: $group, includeUnresolved: false, identifier: "exercise-picker-group-bar")
-                    Picker("Attrezzo", selection: $equipment) {
-                        Text("Tutti").tag("")
-                        ForEach(ExerciseCatalog.equipmentNames.keys.sorted(), id: \.self) { Text(ExerciseCatalog.equipmentNames[$0] ?? $0).tag($0) }
-                    }
-                }
-                if !filteredKnown.isEmpty {
-                    Section("Già nelle tue schede / nello storico") {
-                        ForEach(filteredKnown) { exercise in
-                            NavigationLink(exercise.name) { setup(exercise) }
-                        }
-                    }
-                }
-                Section("Catalogo · \(filtered.count) risultati") {
-                    ForEach(Array(filtered.prefix(100))) { entry in
-                        NavigationLink { setup(entry.prescription()) } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(entry.displayName)
-                                if entry.displayName != entry.name { Text(entry.name).font(.caption).foregroundStyle(PivotTheme.muted) }
-                                Text(entry.muscleSummary + " · " + entry.equipmentLabel).font(.caption).foregroundStyle(PivotTheme.blue)
-                            }
-                        }
-                    }
-                    if filtered.count > 100 { Text("Affina la ricerca o i filtri per vedere gli altri risultati.").font(.caption) }
-                }
-                Section("Non trovi la tua variante?") {
-                    TextField("Nome esatto dell'esercizio", text: $customName).accessibilityIdentifier("custom-exercise-name")
-                    NavigationLink("Crea esercizio personale") {
-                        setup(TrainingExercise(id: "custom:\(UUID().uuidString)", name: customName.trimmingCharacters(in: .whitespacesAndNewlines), sets: 1, reps: "Da concordare", restSeconds: 0, coachNotes: ""))
-                    }.disabled(customName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-                if let error { Text(error).foregroundStyle(PivotTheme.amber) }
-                Section {
-                    Text("Il catalogo non è una scheda prescritta. Scegli serie, ripetizioni e recupero concordati con il coach. Molti nomi restano in inglese; i più comuni hanno un nome italiano. Fonte: free-exercise-db (Unlicense), copia offline di \(entries.count) esercizi. Non contiene ogni variante possibile.").font(.caption)
-                    Link("Fonte e licenza", destination: URL(string: "https://github.com/yuhonas/free-exercise-db")!)
-                }
-            }.pivotForm().navigationTitle("Scegli esercizio").searchable(text: $query, prompt: "Nome, muscolo o attrezzo")
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Annulla") { dismiss() } } }
-                .task {
-                    do { entries = try await ExerciseCatalogLoader.shared.entries() } catch { self.error = "Catalogo non disponibile. Puoi comunque aggiungere un esercizio personale." }
-                    let library = store.data.training ?? TrainingLibrary()
-                    var byID: [String: TrainingExercise] = [:]
-                    for session in library.sessions { for log in session.exercises { byID[log.id] = log.exercise } }
-                    for plan in library.plans { for day in plan.payload.days { for exercise in day.exercises { byID[exercise.id] = exercise } } }
-                    known = byID.values.sorted { $0.name < $1.name }
-                }
-        }
-    }
-    private func setup(_ exercise: TrainingExercise) -> some View {
-        ExerciseSetupView(exercise: exercise) { selected in onSelect(selected); dismiss() }
-    }
-}
-
 struct ExerciseSetupView: View {
     @State var exercise: TrainingExercise
     let onSelect: (TrainingExercise) -> Void
     var body: some View {
         PivotScreen {
-            ExerciseStatisticsViewLink(exercise: exercise)
+            if let media = ExercisePilotMedia.match(exercise) { ExercisePilotMediaCard(media: media) }
+            NavigationLink("Muscoli e statistiche") { ExerciseStatisticsView(exercise: exercise) }
             PivotCard {
                 Text(exercise.name).font(.headline)
+                if !exercise.variantLabel.isEmpty { Text(exercise.variantLabel).font(.subheadline) }
+                if exercise.canonicalID == "bench_press", TrainingGuideVariant(paused: true).matches(exercise) {
+                    TextField("Posizione del fermo", text: Binding(get: {
+                        exercise.movementPausePosition ?? exercise.variant?.pausePosition ?? ""
+                    }, set: { value in
+                        let position = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                        exercise.movementPausePosition = position.isEmpty ? nil : position
+                        exercise.variant?.pausePosition = exercise.movementPausePosition
+                    }))
+                    DecimalField(title: "Durata del fermo", unit: "s", value: $exercise.movementPauseSeconds)
+                }
                 Stepper("Serie: \(exercise.sets)", value: $exercise.sets, in: 1...30)
                 TextField("Ripetizioni / indicazioni del coach", text: Binding(get: { exercise.reps == "Da concordare" ? "" : exercise.reps }, set: { exercise.reps = $0 })).accessibilityIdentifier("exercise-repetitions")
                 Stepper("Recupero: \(exercise.restSeconds) sec", value: $exercise.restSeconds, in: 0...3600, step: 15)
@@ -458,20 +488,9 @@ struct ExerciseSetupView: View {
                 TextField("Note del coach", text: $exercise.coachNotes, axis: .vertical)
             }
             Button("Usa questo esercizio") { onSelect(exercise) }.buttonStyle(PivotPrimaryButton())
-                .disabled(exercise.reps.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || exercise.reps == "Da concordare")
+                .disabled(exercise.reps.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || exercise.reps == "Da concordare"
+                    || (exercise.movementPausePosition?.count ?? 0) > 200
+                    || (exercise.movementPauseSeconds.map { !$0.isFinite || !(0...60).contains($0) } ?? false))
         }.navigationTitle("Imposta esercizio")
-    }
-}
-
-struct ExerciseStatisticsViewLink: View {
-    let exercise: TrainingExercise
-    var body: some View {
-        NavigationLink { ExerciseStatisticsView(exercise: exercise) } label: {
-            HStack {
-                ExerciseThumbnail(exercise: exercise).frame(width: 80, height: 80)
-                Text("Illustrazione, muscoli e statistiche").font(.subheadline)
-                Image(systemName: "chevron.right")
-            }
-        }.buttonStyle(.plain)
     }
 }

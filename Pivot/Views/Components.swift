@@ -84,13 +84,14 @@ enum DisplayDate {
 }
 private struct PivotKeyboardToolbar: ViewModifier {
     let identifier: String
+    let enabled: Bool
     let dismiss: () -> Void
     @State private var scopeID = UUID()
     @ObservedObject private var owner = PivotKeyboardOwner.shared
     func body(content: Content) -> some View {
-        content.onAppear { owner.claim(scopeID) }.onDisappear { owner.release(scopeID) }
+        content.onAppear { if enabled { owner.claim(scopeID) } }.onDisappear { owner.release(scopeID) }
             .toolbar {
-                if owner.scopes.last == scopeID {
+                if enabled && owner.scopes.last == scopeID {
                     ToolbarItemGroup(placement: .keyboard) {
                         Spacer(); Button("Fine", action: dismiss).accessibilityIdentifier(identifier)
                     }
@@ -99,12 +100,13 @@ private struct PivotKeyboardToolbar: ViewModifier {
     }
 }
 extension View {
-    func pivotKeyboardToolbar(identifier: String = "pivot-keyboard-done", dismiss: @escaping () -> Void = {
+    func pivotKeyboardToolbar(identifier: String = "pivot-keyboard-done", enabled: Bool = true, dismiss: @escaping () -> Void = {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-    }) -> some View { modifier(PivotKeyboardToolbar(identifier: identifier, dismiss: dismiss)) }
+    }) -> some View { modifier(PivotKeyboardToolbar(identifier: identifier, enabled: enabled, dismiss: dismiss)) }
 }
 
 struct PivotScreen<Content: View>: View {
+    var showKeyboardToolbar = true
     @ViewBuilder var content: Content
     var body: some View {
         ScrollView {
@@ -115,7 +117,7 @@ struct PivotScreen<Content: View>: View {
         .background(LinearGradient(colors: [Color(pivotHex: "101D2A"), PivotTheme.background], startPoint: .topLeading, endPoint: .center).ignoresSafeArea())
         .foregroundStyle(PivotTheme.text)
         .scrollDismissesKeyboard(.interactively)
-        .pivotKeyboardToolbar()
+        .pivotKeyboardToolbar(enabled: showKeyboardToolbar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(PivotTheme.background, for: .navigationBar)
     }

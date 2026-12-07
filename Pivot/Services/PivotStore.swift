@@ -734,7 +734,6 @@ final class PivotStore: ObservableObject {
 
     func importTrainingPDF(_ url: URL) async throws -> TrainingPlan {
         guard !locked && !isRestoring else { throw BackupError.invalidData }
-        let destinationDirectory = documentsDirectory
         return try await Task.detached(priority: .utility) {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
@@ -745,16 +744,16 @@ final class PivotStore: ObservableObject {
             var plan = try TrainingPDFImport.parse(pdf.string ?? "")
             guard plan.program != nil || pdf.pageCount <= 100 else { throw StudyFileError.invalidPDF }
             let document = StudyDocument(name: url.lastPathComponent, byteCount: bytes.count)
-            try FileManager.default.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
-            try bytes.write(to: StudyFiles.url(for: document.id, directory: destinationDirectory), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             plan.document = document
+            plan.importFingerprint = try TrainingImportSelection.fingerprint(plan)
+            plan.pendingPDFData = bytes
             return plan
         }.value
     }
 
     func installTrainingPlan(_ plan: TrainingPlan, activate: Bool = true) throws {
         var library = data.training ?? TrainingLibrary()
-        guard library.plans.count < 6 else { throw TrainingError.invalidPlan }
+        guard library.canAddPlan else { throw TrainingError.invalidPlan }
         guard StudyFiles.documents(in: data).reduce(0, { $0 + $1.byteCount }) + (plan.document?.byteCount ?? 0) <= StudyFiles.maximumLibraryBytes else { throw StudyFileError.libraryFull }
         let changes = plan.pendingGuideChanges
         var installed = plan
@@ -767,6 +766,41 @@ final class PivotStore: ObservableObject {
         try TrainingPlanSelection.install(installed, activate: activate, library: &library)
         try TrainingGuideFiles.stage(changes?.assets ?? [], in: documentsDirectory)
         guard change({ $0.training = library }) else { throw BackupError.invalidData }
+    }
+
+    func saveTrainingImport(_ plan: TrainingPlan, decision: TrainingImportSelection.Decision) async throws -> UUID {
+        guard !locked, !isRestoring, !isLoading else { throw BackupError.invalidData }
+        var library = data.training ?? TrainingLibrary()
+        let id = try TrainingImportSelection.save(plan, decision: decision, library: &library)
+        if case .useExisting = decision { return id }
+        guard let document = plan.document, let bytes = plan.pendingPDFData, document.byteCount == bytes.count else {
+            throw TrainingError.invalidPlan
+        }
+        var candidate = data
+        candidate.training = library
+        guard StudyFiles.documents(in: candidate).reduce(0, { $0 + $1.byteCount }) <= StudyFiles.maximumLibraryBytes else {
+            throw StudyFileError.libraryFull
+        }
+        var changes = plan.pendingGuideChanges
+        if case .distinct = decision, var updates = changes {
+            let existing = Set((library.technicalGuides?.guides ?? []).map(\.id))
+            updates.guides.removeAll { existing.contains($0.id) }
+            updates.remove = nil
+            let references = Set(updates.guides.flatMap { ($0.media ?? []).map(\.assetID) })
+            updates.assets = updates.assets?.filter { references.contains($0.id) }
+            changes = updates.guides.isEmpty ? nil : updates
+        }
+        if let changes {
+            library.technicalGuides = try changes.validate(known: TrainingIdentity.allExercises(library),
+                existing: library.technicalGuides, fullDecode: false)
+        }
+        try library.validate()
+        try TrainingGuideFiles.stage(changes?.assets ?? [], in: documentsDirectory)
+        try FileManager.default.createDirectory(at: documentsDirectory, withIntermediateDirectories: true)
+        try bytes.write(to: StudyFiles.url(for: document.id, directory: documentsDirectory),
+                        options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        guard change({ $0.training = library }), await flushWorkoutChanges() else { throw BackupError.invalidData }
+        return id
     }
 
     func guideMedia(_ asset: TrainingGuideAsset) async throws -> Data {
@@ -789,17 +823,24 @@ final class PivotStore: ObservableObject {
         return await flushWorkoutChanges()
     }
 
-    func activateTrainingPlan(_ planID: UUID) async throws {
+    func activateTrainingPlan(_ planID: UUID, weekID: String? = nil) async throws {
         guard !locked, !isRestoring, !isLoading else { throw BackupError.invalidData }
         var library = data.training ?? TrainingLibrary()
-        try TrainingPlanSelection.activate(planID: planID, confirmed: true, library: &library)
+        try TrainingPlanSelection.activate(planID: planID, weekID: weekID, confirmed: true, library: &library)
+        guard change({ $0.training = library }), await flushWorkoutChanges() else { throw BackupError.invalidData }
+    }
+
+    func archiveTrainingPlan(_ planID: UUID) async throws {
+        guard !locked, !isRestoring, !isLoading else { throw BackupError.invalidData }
+        var library = data.training ?? TrainingLibrary()
+        try TrainingPlanSelection.archive(planID: planID, confirmed: true, library: &library)
         guard change({ $0.training = library }), await flushWorkoutChanges() else { throw BackupError.invalidData }
     }
 
     @discardableResult func saveTraining(_ session: TrainingSession, tips: [String: String], event: CalendarItem?, historicalEdit: Bool = false) -> Bool {
         guard !deletedTrainingIDs.contains(session.id) else { error = "Questo allenamento è stato eliminato. Le modifiche non sono state salvate."; return false }
         var library = data.training ?? TrainingLibrary()
-        var session = TrainingEdits.preservingCatalogChoices(in: session, library: library)
+        var session = session
         for index in session.exercises.indices {
             TrainingSetTemplate.rememberWarmupFractions(in: &session.exercises[index].sets)
         }

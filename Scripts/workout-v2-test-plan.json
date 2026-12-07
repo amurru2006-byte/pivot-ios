@@ -1,6 +1,26 @@
 {
   "core": [
     [
+      "ExerciseDiscoveryTests",
+      "testFullCatalogAndRareUnclassifiedRowsRemainSearchable"
+    ],
+    [
+      "ExerciseDiscoveryTests",
+      "testSpecificAliasesAndAmbiguousMachineNamesKeepTheirIdentities"
+    ],
+    [
+      "ExerciseDiscoveryTests",
+      "testGetUpHasSeveralPathsWithoutDuplicateIdentity"
+    ],
+    [
+      "ExerciseDiscoveryTests",
+      "testSavedPrescriptionAndOtherSearchFiltersStayIntact"
+    ],
+    [
+      "ExerciseDiscoveryTests",
+      "testPilotMediaRequiresExactIdentityAndVariant"
+    ],
+    [
       "TrainingProgramTests",
       "testV1ImportAndEncodedBlockAreUnchanged"
     ],
@@ -381,7 +401,7 @@
       "testRemovingPrescribedWarmupAndAddingExtraKeepsOriginalSnapshot"
     ]
   ],
-  "core_total": 1195,
+  "core_total": 1200,
   "native_total": 33,
   "ui_total": 122,
   "ui_shards": {

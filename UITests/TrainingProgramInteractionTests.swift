@@ -30,6 +30,9 @@ final class TrainingProgramInteractionTests: XCTestCase {
         let confirm = app.buttons["Conferma e importa programma V2"]; reveal(confirm, in: app); confirm.tap()
         XCTAssertTrue(app.staticTexts["Programma V2 TEST"].waitForExistence(timeout: 8))
         let activate = app.buttons["Usa questo programma"]; reveal(activate, in: app); activate.tap()
+        let activation = app.alerts.buttons["Conferma attivazione"]
+        XCTAssertTrue(activation.waitForExistence(timeout: 8)); activation.tap()
+        XCTAssertTrue(app.navigationBars["Conferma identità V2"].waitForNonExistence(timeout: 15))
         reveal(app.staticTexts["Programma attivo · V2"], in: app, up: false)
         XCTAssertTrue(app.staticTexts["Programma attivo · V2"].waitForExistence(timeout: 8))
     }

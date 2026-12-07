@@ -73,6 +73,8 @@ struct TrainingView: View {
     var body: some View {
         PivotScreen {
             PivotHeader(title: "Il tuo allenamento", subtitle: "La scheda del personal, i tuoi carichi, i tuoi progressi.")
+            if !library.plans.isEmpty { TrainingProgramSelector() }
+            Button { importing = true } label: { Label(busy ? "Leggo la scheda…" : "Importa nuova scheda PDF", systemImage: "square.and.arrow.down") }.buttonStyle(PivotPrimaryButton()).disabled(store.locked || busy)
             NavigationLink { StrengthRanksView() } label: {
                 Label("Rank e profilo forza", systemImage: "medal.fill")
             }.buttonStyle(PivotSecondaryButton()).accessibilityIdentifier("strength-ranks")
@@ -117,8 +119,7 @@ struct TrainingView: View {
                 EmptyCard(title: "Pronto per la tua scheda", message: "Quando il personal te la manda, condividila qui in chat. La rielaboriamo in un PDF Pivot: importalo e trovi gli esercizi nell'ordine corretto. Non ci sono esercizi o carichi inventati.", icon: "doc.badge.plus")
             }
             ExerciseGalleryView()
-            Button("Crea nuova scheda / nuovo obiettivo") { newPlan = true }.buttonStyle(PivotSecondaryButton()).disabled(store.locked || library.plans.count >= 6)
-            Button { importing = true } label: { Label(busy ? "Leggo la scheda…" : "Importa nuova scheda PDF", systemImage: "square.and.arrow.down") }.buttonStyle(PivotPrimaryButton()).disabled(store.locked || busy || library.plans.count >= 6)
+            Button("Crea nuova scheda / nuovo obiettivo") { newPlan = true }.buttonStyle(PivotSecondaryButton()).disabled(store.locked || !library.canAddPlan)
             Text("Solo PDF preparati per Pivot. L'importazione mostra un riepilogo da confermare e non cancella gli allenamenti precedenti.").font(.caption).foregroundStyle(PivotTheme.muted)
             #if DEBUG && targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("--interaction-test"), ProcessInfo.processInfo.arguments.contains("--training-program-test") {
@@ -265,9 +266,13 @@ struct TrainingView: View {
             }
             if ProcessInfo.processInfo.arguments.contains("--training-test") {
                 Button("Importa scheda di prova") { Task { await importTestPDF() } }.accessibilityIdentifier("import-training-fixture")
+                if ProcessInfo.processInfo.arguments.contains("--training-ux-test") {
+                    Button("Importa la stessa scheda rinominata TEST") {
+                        Task { await importTestPDF(fileName: "Rinominata-TEST.pdf") }
+                    }.accessibilityIdentifier("import-renamed-training-fixture")
+                }
             }
             #endif
-            if !library.plans.isEmpty { TrainingProgramSelector() }
             if !library.sessions.isEmpty {
                 PivotCard {
                     Text("Riepilogo settimanale per il PT").font(.headline)
@@ -332,42 +337,12 @@ struct TrainingView: View {
                 if plan.program != nil {
                     TrainingIdentityImportReview(source: plan) { pendingPlan = nil }
                 } else {
-                NavigationStack {
-                    PivotScreen {
-                        PivotHeader(title: "Conferma la scheda", subtitle: plan.payload.name)
-                        if let program = plan.program {
-                            let lines = TrainingPrescriptionText.review(program, increment: library.loadIncrementKg ?? 2.5)
-                            Text("\(program.weeks.count) settimane · \(program.weeks.reduce(0) { $0 + $1.days.count }) sedute")
-                            ForEach(program.trainingMaxes.keys.sorted(), id: \.self) { key in
-                                Text("TM iniziale \(key): \(program.trainingMaxes[key]!.formatted()) kg")
-                            }
-                            ForEach(program.weeks) { week in Text("W\(week.weekNumber) · \(week.phase.label) · \(week.days.count) sedute") }
-                            DisclosureGroup("Tutte le prescrizioni: esercizi, serie, carichi, RPE/RIR, recuperi, pause, lati e drop") {
-                                LazyVStack(alignment: .leading, spacing: 8) {
-                                    ForEach(Array(lines.enumerated()), id: \.offset) { line in Text(line.element).font(.subheadline) }
-                                }
-                            }
-                        }
-                        ForEach(plan.orderedDays) { day in
-                            PivotCard {
-                                Text(day.name).font(.headline)
-                                ForEach(day.exercises) { exercise in
-                                    Text(exercise.prescribedSets == nil ? "\(exercise.name) · \(exercise.sets) × \(exercise.reps) · recupero \(ActivityTiming.duration(exercise.restSeconds))" : "\(exercise.name) · \(exercise.prescriptionSummary)").font(.subheadline)
-                                }
-                            }
-                        }
-                        Button("Usa questa scheda") {
-                            do { try store.installTrainingPlan(plan); pendingPlan = nil; message = "Scheda pronta. Scegli un allenamento." }
-                            catch { message = error.localizedDescription; pendingPlan = nil }
-                        }.buttonStyle(PivotPrimaryButton())
-                        Button("Annulla") { pendingPlan = nil }.buttonStyle(PivotSecondaryButton())
-                    }.navigationTitle("Importazione")
-                }
+                    TrainingLegacyImportReview(plan: plan) { pendingPlan = nil }
                 }
             }
     }
     #if DEBUG && targetEnvironment(simulator)
-    private func importTestPDF() async {
+    private func importTestPDF(fileName: String = "Scheda-TEST.pdf") async {
         do {
             let layoutTest = ProcessInfo.processInfo.arguments.contains("--training-layout-test")
             var exercises = [TrainingExercise(id: "test-exercise", name: layoutTest ? "Bench Press" : "Esercizio test",
@@ -392,7 +367,7 @@ struct TrainingView: View {
                 context.beginPage()
                 (text as NSString).draw(in: CGRect(x: 25, y: 25, width: 550, height: 750), withAttributes: [.font: UIFont.monospacedSystemFont(ofSize: 12, weight: .regular), .foregroundColor: UIColor.black])
             }
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("Scheda-TEST.pdf")
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
             try bytes.write(to: url)
             pendingPlan = try await store.importTrainingPDF(url)
         } catch { message = error.localizedDescription }
@@ -411,6 +386,8 @@ struct TrainingSessionView: View {
     @State private var sharing = false
     @State private var hasStarted: Bool
     @State private var selectingExercise = false
+    @State private var exerciseSearch = ExerciseSearchState()
+    @State private var workoutKeyboardVisible = false
     @State private var replacementID: String?
     @State private var applyToPlan = false
     @State private var revealedSetID: UUID?
@@ -449,7 +426,7 @@ struct TrainingSessionView: View {
     }
     var body: some View {
         ScrollViewReader { proxy in
-        PivotScreen {
+        PivotScreen(showKeyboardToolbar: false) {
             if removed {
                 EmptyCard(title: "Allenamento eliminato", message: "Questa sessione non è più nello storico. Torna alla cronologia o alla scheda con la freccia in alto.", icon: "trash")
                     .accessibilityIdentifier("workout-removed")
@@ -488,29 +465,39 @@ struct TrainingSessionView: View {
         }.navigationTitle("Allenamento")
             .disabled(finishing || starting)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if hasStarted && session.end == nil && !removed {
-                    let next = TrainingWorkoutContext.next(in: session, focusedSetID: controlsFocusID ?? WorkoutRuntime.focusedSet[session.id])
-                    WorkoutRecoveryBar(session: session, next: next,
-                        pause: { session.rest?.togglePause(); TrainingEffortTiming.restChanged(in: &session); save() },
-                        reset: { session.rest?.resetCountdown(); TrainingEffortTiming.restChanged(in: &session); save() },
-                        adjust: { seconds in TrainingRecovery.adjust(in: &session, by: seconds); save() },
-                        advance: {
-                            WorkoutRuntime.finishRest(&session)
-                            controlsFocusID = next?.set.id
-                            WorkoutRuntime.focusedSet[session.id] = next?.set.id
-                            save()
-                            if let next { withAnimation { proxy.scrollTo(next.set.id, anchor: .center) } }
-                        })
-                        .disabled(store.locked)
+                WorkoutKeyboardDock(showDone: workoutKeyboardVisible && !selectingExercise && setOptions == nil) {
+                    if hasStarted && session.end == nil && !removed {
+                        let next = TrainingWorkoutContext.next(in: session, focusedSetID: controlsFocusID ?? WorkoutRuntime.focusedSet[session.id])
+                        WorkoutRecoveryBar(session: session, next: next,
+                            pause: { session.rest?.togglePause(); TrainingEffortTiming.restChanged(in: &session); save() },
+                            reset: { session.rest?.resetCountdown(); TrainingEffortTiming.restChanged(in: &session); save() },
+                            adjust: { seconds in TrainingRecovery.adjust(in: &session, by: seconds); save() },
+                            advance: {
+                                WorkoutRuntime.finishRest(&session)
+                                controlsFocusID = next?.set.id
+                                WorkoutRuntime.focusedSet[session.id] = next?.set.id
+                                save()
+                                if let next { withAnimation { proxy.scrollTo(next.set.id, anchor: .center) } }
+                            })
+                            .disabled(store.locked)
+                    }
                 }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { event in
+                workoutKeyboardVisible = WorkoutKeyboardDock<EmptyView>.keyboardIsDocked(event)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                workoutKeyboardVisible = false
             }
             .overlay { WorkoutCelebrationOverlay(enabled: !sharing && !selectingExercise && setOptions == nil && skippingExercise == nil && reportingConcern == nil, sessionID: session.id) }
             .sheet(item: $reportingConcern) { target in
                 TrainingConcernEditor(target: target, additionalExercises: session.exercises.map(\.exercise))
             }
             .sheet(isPresented: $selectingExercise) {
-                ExercisePickerView { exercise in changeExercise(exercise); selectingExercise = false }
+                ExercisePickerView(search: $exerciseSearch) { exercise in changeExercise(exercise); selectingExercise = false }
+                    .id(session.id)
             }
+            .onChange(of: session.id) { _, _ in exerciseSearch = ExerciseSearchState() }
             .onDisappear { startTask?.cancel(); save() }
             .onChange(of: scenePhase) { _, phase in if phase != .active { save() } }
             .sheet(isPresented: $sharing) { if let export { TrainingReportPreview(url: export) } }
@@ -688,6 +675,8 @@ struct TrainingSessionView: View {
             }
             if let guide = store.data.training?.technicalGuides?.guide(for: exercise) {
                 TrainingGuideDisclosure(exercise: exercise, guide: guide)
+            } else if let media = ExercisePilotMedia.match(exercise) {
+                ExercisePilotMediaDisclosure(media: media)
             }
             let coachNotes = TrainingCoachNotes.visible(exercise)
             if !coachNotes.isEmpty {
@@ -750,12 +739,15 @@ struct TrainingSessionView: View {
             }
             .accessibilityIdentifier("add-set-\(exercise.id)")
             .disabled(!hasStarted || store.locked || session.exercises[index].skipped == true || session.exercises[index].sets.count >= 60)
-            if let tip = tips[exercise.canonicalID] ?? tips[exercise.id], !tip.isEmpty {
+            if let tip = TrainingPersonalLibrary.tip(for: exercise, in: library, values: tips), !tip.isEmpty {
                 Label(tip, systemImage: "pin.fill").font(.caption).foregroundStyle(PivotTheme.blue)
             }
             DisclosureGroup("Note e promemoria") {
                 TextField("Note di questa sessione…", text: $session.exercises[index].notes, axis: .vertical).lineLimit(2...5)
-                TextField("Promemoria per le prossime volte…", text: Binding(get: { tips[exercise.canonicalID] ?? tips[exercise.id] ?? "" }, set: { tips[exercise.canonicalID] = $0 }), axis: .vertical).lineLimit(2...5)
+                TextField("Promemoria per le prossime volte…", text: Binding(
+                    get: { TrainingPersonalLibrary.tip(for: exercise, in: library, values: tips) ?? "" },
+                    set: { tips[exercise.canonicalID] = $0 }
+                ), axis: .vertical).lineLimit(2...5)
                     .padding(12).background(PivotTheme.raised, in: RoundedRectangle(cornerRadius: 12))
                 Text("Le note descrivono questa sessione. I promemoria restano salvati per i prossimi allenamenti.").font(.caption).foregroundStyle(PivotTheme.muted)
             }.font(.caption.weight(.semibold))

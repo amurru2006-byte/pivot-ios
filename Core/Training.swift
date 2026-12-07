@@ -96,9 +96,15 @@ struct TrainingPlan: Codable, Identifiable {
     var revisions: [TrainingPlanRevision]? = nil
     var program: TrainingProgram? = nil
     var selectedWeekID: String? = nil
-    // Transport-only; binary guides never enter the live TrainingPlan JSON.
+    var archivedAt: Date? = nil
+    var importFingerprint: String? = nil
+    var sourceProgramID: UUID? = nil
+    // Transport-only; preview bytes never enter the live TrainingPlan JSON.
     var pendingGuideChanges: TrainingGuideChanges? = nil
-    enum CodingKeys: String, CodingKey { case id, payload, document, importedAt, revisions, program, selectedWeekID }
+    var pendingPDFData: Data? = nil
+    enum CodingKeys: String, CodingKey {
+        case id, payload, document, importedAt, revisions, program, selectedWeekID, archivedAt, importFingerprint, sourceProgramID
+    }
     var orderedDays: [TrainingDay] { program == nil ? TrainingDayOrder.corrected(payload.days) : payload.days }
 }
 
@@ -329,7 +335,9 @@ struct TrainingLibrary: Codable {
     var concerns: [TrainingConcern]? = nil
     var loadIncrementKg: Double? = nil
     var technicalGuides: TrainingGuideLibrary? = nil
-    var activePlan: TrainingPlan? { plans.first { $0.id == activePlanID } }
+    var catalogChoices: [TrainingCatalogChoice]? = nil
+    var activePlan: TrainingPlan? { plans.first { $0.id == activePlanID && $0.archivedAt == nil } }
+    var canAddPlan: Bool { plans.count < 50 && plans.filter { $0.archivedAt == nil }.count < 6 }
     func previous(exerciseID: String, before: Date, excluding sessionID: UUID? = nil) -> TrainingExerciseLog? {
         sessions.filter { $0.id != sessionID && $0.end != nil && $0.start <= before }
             .sorted { $0.start > $1.start }.compactMap { $0.exercises.first { $0.exercise.canonicalID == exerciseID && $0.sets.contains(where: \.done) } }.first
@@ -356,10 +364,17 @@ struct TrainingLibrary: Codable {
             guard concerns.count <= 500, Set(concerns.map(\.id)).count == concerns.count,
                   concerns.allSatisfy(\.isValid) else { throw TrainingConcerns.ConcernError.invalid }
         }
-        guard plans.count <= 6, Set(plans.map(\.id)).count == plans.count,
-              activePlanID == nil || plans.contains(where: { $0.id == activePlanID }),
+        guard plans.count <= 50, plans.filter({ $0.archivedAt == nil }).count <= 6,
+              Set(plans.map(\.id)).count == plans.count, activePlanID == nil || activePlan != nil,
               Set(sessions.map(\.id)).count == sessions.count else { throw TrainingError.invalidPlan }
+        if let catalogChoices {
+            guard catalogChoices.count <= 2000, catalogChoices.allSatisfy(\.isValid),
+                  Set(catalogChoices.map(\.key)).count == catalogChoices.count else { throw TrainingError.invalidPlan }
+        }
         for plan in plans {
+            guard plan.archivedAt.map({ $0.timeIntervalSinceReferenceDate.isFinite }) ?? true,
+                  plan.importFingerprint.map({ $0.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil }) ?? true
+            else { throw TrainingError.invalidPlan }
             try plan.payload.validate()
             if let program = plan.program {
                 try program.validate()
@@ -484,7 +499,7 @@ enum TrainingExport {
                 rows.append("Serie \(set.number) · \(set.resolvedKind.label)\(group): \(TrainingReports.performance(set, exercise: log.exercise)) · \(set.done ? "fatta" : "non fatta")\(failure) · recupero \(set.restSeconds ?? log.exercise.restSeconds) s" + (set.effortTiming.map { " · ritardo stimato +" + TrainingEffortTiming.clock($0.lateSeconds) } ?? ""))
             }
             if !log.notes.isEmpty { rows.append("Note: \(log.notes)") }
-            if let tip = library.tips[log.exercise.canonicalID] ?? library.tips[log.id], !tip.isEmpty { rows.append("Promemoria tecnici: \(tip)") }
+            if let tip = TrainingPersonalLibrary.tip(for: log.exercise, in: library), !tip.isEmpty { rows.append("Promemoria tecnici: \(tip)") }
         }
         if !session.notes.isEmpty { rows.append("\nNote allenamento: \(session.notes)") }
         return rows.joined(separator: "\n")

@@ -463,7 +463,8 @@ final class PivotInteractionTests: XCTestCase {
         let importer = app.buttons["import-training-fixture"]
         for _ in 0..<12 { if importer.isHittable { break }; app.swipeUp() }
         XCTAssertTrue(importer.isHittable); importer.tap()
-        XCTAssertTrue(app.buttons["Usa questa scheda"].waitForExistence(timeout: 8)); app.buttons["Usa questa scheda"].tap()
+        saveAndActivateV1(in: app)
+        openExerciseGallery(in: app)
         let gallery = app.buttons["exercise-statistics-test-squat"]
         // The import control is below the gallery, so return toward the top
         // after dismissing the confirmation sheet.
@@ -677,7 +678,7 @@ final class PivotInteractionTests: XCTestCase {
         let importer = app.buttons["import-training-fixture"]
         for _ in 0..<10 { if importer.isHittable { break }; app.swipeUp() }
         XCTAssertTrue(importer.isHittable); importer.tap()
-        XCTAssertTrue(app.buttons["Usa questa scheda"].waitForExistence(timeout: 8)); app.buttons["Usa questa scheda"].tap()
+        saveAndActivateV1(in: app)
         let editor = app.buttons["edit-training-plan"]
         for _ in 0..<10 { if editor.isHittable { break }; app.swipeDown() }
         XCTAssertTrue(editor.isHittable); editor.tap()
@@ -688,6 +689,7 @@ final class PivotInteractionTests: XCTestCase {
         for _ in 0..<8 { if save.isHittable { break }; app.swipeUp() }
         XCTAssertTrue(save.isHittable); save.tap()
         XCTAssertTrue(app.staticTexts["Scheda TEST aggiornata"].waitForExistence(timeout: 5))
+        openExerciseGallery(in: app)
         let imageChoice = app.buttons["choose-exercise-image-test-exercise"]
         for _ in 0..<8 { if imageChoice.isHittable { break }; app.swipeUp() }
         XCTAssertTrue(imageChoice.waitForExistence(timeout: 8)); imageChoice.tap()
@@ -703,6 +705,7 @@ final class PivotInteractionTests: XCTestCase {
         // Backgrounding flushes the coalesced save, as when closing the app on iPhone.
         XCUIDevice.shared.press(.home); app.activate()
         app.terminate(); app.launch(); app.tabBars.buttons["Palestra"].tap()
+        openExerciseGallery(in: app)
         let statistics = app.buttons["exercise-statistics-test-exercise"]
         for _ in 0..<8 { if statistics.isHittable { break }; app.swipeUp() }
         XCTAssertTrue(statistics.isHittable)
@@ -717,6 +720,42 @@ final class PivotInteractionTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Progressi"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Principali: Pettorali"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
+        verifyExtraExercisePicker(in: app)
+    }
+
+    func testExtraExercisePickerRestoresFiltersAndResets() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--interaction-test", "--training-test", "--training-edit-test"]
+        app.launch()
+        let gym = app.tabBars.buttons["Palestra"]
+        XCTAssertTrue(gym.waitForExistence(timeout: 15)); gym.tap()
+        let importer = app.buttons["import-training-fixture"]
+        for _ in 0..<10 { if importer.isHittable { break }; app.swipeUp() }
+        XCTAssertTrue(importer.isHittable); importer.tap()
+        saveAndActivateV1(in: app)
+        verifyExtraExercisePicker(in: app)
+    }
+
+    private func saveAndActivateV1(in app: XCUIApplication) {
+        let save = app.buttons["training-import-save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 12))
+        scrollControlIntoView(save, in: app); save.tap()
+        let activate = app.buttons["Usa questa scheda"]
+        XCTAssertTrue(activate.waitForExistence(timeout: 12))
+        scrollControlIntoView(activate, in: app); activate.tap()
+        let confirm = app.alerts.buttons["Conferma attivazione"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 8)); confirm.tap()
+        XCTAssertTrue(app.navigationBars["Importazione"].waitForNonExistence(timeout: 12))
+    }
+
+    private func openExerciseGallery(in app: XCUIApplication) {
+        let gallery = app.buttons["exercise-gallery-toggle"]
+        scrollControlIntoView(gallery, in: app)
+        XCTAssertTrue(gallery.isHittable); gallery.tap()
+    }
+
+    private func verifyExtraExercisePicker(in app: XCUIApplication) {
         let day = app.buttons["workout-day-test-a"]
         scrollControlIntoView(day, in: app); day.tap()
         XCTAssertTrue(app.buttons["Inizia allenamento"].waitForExistence(timeout: 5)); app.buttons["Inizia allenamento"].tap()
@@ -732,8 +771,90 @@ final class PivotInteractionTests: XCTestCase {
         XCTAssertTrue(extra.isHittable)
         if recoveryBar.exists { XCTAssertLessThan(extra.frame.maxY, recoveryBar.frame.minY - 8) }
         extra.tap()
-        XCTAssertTrue(app.navigationBars["Scegli esercizio"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "884")).firstMatch.waitForExistence(timeout: 8))
+        let picker = app.navigationBars["Aggiungi esercizio"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 8))
+        let all = app.buttons["exercise-search-all"]
+        scrollControlIntoView(all, in: app)
+        XCTAssertTrue(all.label.contains("884"))
+        let pushes = app.buttons["exercise-search-family-Spinte"]
+        scrollControlIntoView(pushes, in: app); pushes.tap()
+        let bodyweight = app.buttons["exercise-search-bodyweight"]
+        scrollControlIntoView(bodyweight, in: app); bodyweight.tap()
+        let query = app.textFields["exercise-search-query"]
+        let keyboard = app.keyboards.firstMatch
+        func typeWithKeyboard(_ text: String, into field: XCUIElement) {
+            XCTAssertTrue(field.waitForExistence(timeout: 10))
+            XCTAssertTrue(field.isHittable)
+            field.tap()
+            if !keyboard.waitForExistence(timeout: 4) {
+                field.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
+            }
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 12), "Tastiera non aperta per \(field.identifier)")
+            app.typeText(text)
+        }
+        typeWithKeyboard("push up", into: query)
+        XCTAssertEqual(query.value as? String, "push up")
+        let keyboardDone = app.buttons["pivot-keyboard-done"]
+        XCTAssertTrue(keyboardDone.waitForExistence(timeout: 8)); keyboardDone.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        let pushUps = app.buttons["exercise-search-result-Piegamenti"]
+        scrollControlIntoView(pushUps, in: app)
+        let expectedY = pushUps.frame.minY - query.frame.maxY
+        XCTAssertTrue(pushUps.isHittable)
+        XCTAssertGreaterThan(expectedY, 8, "La riga selezionata deve essere dentro l’area dei risultati")
+        print("PIVOT_PICKER_BEFORE_Y=\(expectedY)")
+        let resultsImage = XCTAttachment(screenshot: app.screenshot())
+        resultsImage.name = "exercise-picker-filtered"; resultsImage.lifetime = .keepAlways; add(resultsImage)
+        pushUps.tap()
+        XCTAssertTrue(app.navigationBars["Piegamenti"].waitForExistence(timeout: 8))
+        let incline = app.buttons["exercise-search-choice-catalog:Incline_Push-Up"]
+        scrollControlIntoView(incline, in: app); incline.tap()
+        let zoom = app.buttons["exercise-pilot-zoom"]
+        XCTAssertTrue(zoom.waitForExistence(timeout: 8))
+        let mediaImage = XCTAttachment(screenshot: app.screenshot())
+        mediaImage.name = "exercise-picker-incline-media"; mediaImage.lifetime = .keepAlways; add(mediaImage)
+        let reps = app.textFields["exercise-repetitions"]
+        scrollControlIntoView(reps, in: app)
+        typeWithKeyboard("8", into: reps)
+        XCTAssertEqual(reps.value as? String, "8")
+        XCTAssertTrue(keyboardDone.waitForExistence(timeout: 8)); keyboardDone.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        let addExercise = app.buttons["Usa questo esercizio"]
+        scrollControlIntoView(addExercise, in: app); addExercise.tap()
+        XCTAssertTrue(app.navigationBars["Allenamento"].waitForExistence(timeout: 8))
+
+        scrollControlIntoView(extra, in: app); extra.tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 8))
+        XCTAssertEqual(query.value as? String, "push up")
+        XCTAssertTrue(pushUps.waitForExistence(timeout: 12))
+        let restoredPredicate = NSPredicate { _, _ in
+            abs(pushUps.frame.minY - query.frame.maxY - expectedY) <= 8
+        }
+        let rowWait = XCTNSPredicateExpectation(predicate: restoredPredicate, object: app)
+        let restored = XCTWaiter.wait(for: [rowWait], timeout: 18)
+        let actualY = pushUps.frame.minY - query.frame.maxY
+        print("PIVOT_PICKER_REOPENED_Y=\(actualY)")
+        let reopenedImage = XCTAttachment(screenshot: app.screenshot())
+        reopenedImage.name = "exercise-picker-reopened"; reopenedImage.lifetime = .keepAlways; add(reopenedImage)
+        XCTAssertEqual(restored, .completed, "Posizione attesa: \(expectedY); effettiva: \(actualY)")
+        let removeBodyweight = app.buttons["exercise-search-remove-equipment"]
+        for _ in 0..<8 { if removeBodyweight.isHittable { break }; app.swipeDown() }
+        XCTAssertEqual(app.buttons["exercise-search-remove-family"].label, "Rimuovi filtro Spinte")
+        XCTAssertEqual(removeBodyweight.label, "Rimuovi filtro Corpo libero")
+        XCTAssertTrue(removeBodyweight.isHittable); removeBodyweight.tap()
+        XCTAssertFalse(removeBodyweight.exists)
+        XCTAssertTrue(app.buttons["exercise-search-remove-family"].exists)
+        XCTAssertEqual(query.value as? String, "push up")
+        let reset = app.buttons["exercise-search-reset"]
+        scrollControlIntoView(reset, in: app); reset.tap()
+        XCTAssertTrue(pushes.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["exercise-search-remove-family"].exists)
+        let resetQuery = query.value as? String
+        XCTAssertTrue(resetQuery == nil || resetQuery == "" || resetQuery == query.placeholderValue)
+        let resetImage = XCTAttachment(screenshot: app.screenshot())
+        resetImage.name = "exercise-picker-reset"; resetImage.lifetime = .keepAlways; add(resetImage)
+        app.buttons["Annulla"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Incline Push-Up")).firstMatch.exists)
     }
     func testWeeklyHabitAndOneReceiptForPreviousLessonPersist() {
         continueAfterFailure = false
@@ -937,8 +1058,7 @@ final class PivotInteractionTests: XCTestCase {
         // Require the control's actual viewport geometry and scroll its owner.
         scrollControlIntoView(importer, in: app)
         XCTAssertTrue(importer.isHittable); importer.tap()
-        let confirm = app.buttons["Usa questa scheda"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 8)); confirm.tap()
+        saveAndActivateV1(in: app)
         let day = app.buttons["workout-day-test-a"]
         scrollControlIntoView(day, in: app); day.tap()
         let start = app.buttons["Inizia allenamento"]

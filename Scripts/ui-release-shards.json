@@ -35,6 +35,8 @@
     "PivotInteractionTests/testTrainingPDFUsesActualRendererAndSyntheticWeeklyData",
     "PivotInteractionTests/testTrainingPDFImportSetLoggingAndPersistence",
     "PivotInteractionTests/testTrainingRevisionStatisticsAndOfflineExtraPickerAreReachable",
+    "PivotInteractionTests/testExtraExercisePickerRestoresFiltersAndResets",
+    "TrainingUXInteractionTests",
     "PivotInteractionTests/testAlarmProbeIsExplicitAndDoesNotStartOnOpening",
     "PivotInteractionTests/testWorkoutVoiceGuideDoesNotCompleteTheSet",
     "PivotInteractionTests/testCameraSetupKeepsTheSeriesUnchangedAndWaitsForExplicitStart",
