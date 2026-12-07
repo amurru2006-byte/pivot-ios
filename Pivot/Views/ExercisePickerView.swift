@@ -11,10 +11,21 @@ struct ExercisePickerView: View {
     @State private var catalogCount = 0
     @State private var browseError = false
     @State private var customName = ""
-    @State private var scrollReset = 0
+    @State private var scrollID: String?
+    @State private var restoreID: String?
+    @State private var restoredInitialRow = false
+    private let topID = "exercise-search-top"
 
+    init(search: Binding<ExerciseSearchState>, onSelect: @escaping (TrainingExercise) -> Void) {
+        _search = search
+        self.onSelect = onSelect
+        _scrollID = State(initialValue: search.wrappedValue.anchor)
+        _restoreID = State(initialValue: search.wrappedValue.anchor)
+    }
+
+    private var columnCount: Int { typeSize.isAccessibilitySize ? 1 : 2 }
     private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: typeSize.isAccessibilitySize ? 1 : 2)
+        Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: columnCount)
     }
 
     var body: some View {
@@ -24,22 +35,37 @@ struct ExercisePickerView: View {
                 if let discovery {
                     ScrollViewReader { proxy in
                         ScrollView {
-                            VStack(alignment: .leading, spacing: 18) {
-                                Color.clear.frame(height: 1).id("exercise-search-top")
-                                shortcuts
-                                filterControls
-                                activeFilters
-                                if browseError { Text("Catalogo offline non disponibile.").foregroundStyle(PivotTheme.amber) }
+                            LazyVStack(alignment: .leading, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 18) {
+                                    shortcuts
+                                    filterControls
+                                    activeFilters
+                                    if browseError { Text("Catalogo offline non disponibile.").foregroundStyle(PivotTheme.amber) }
+                                }.id(topID)
                                 if search.showsResults { results(discovery.results(search)) }
                                 else { families }
                                 customExercise
-                            }.padding(.horizontal, 16).padding(.bottom, 24)
+                            }
+                            .scrollTargetLayout()
+                            .padding(.horizontal, 16).padding(.bottom, 24)
                         }
-                        .scrollPosition(id: Binding(get: { search.anchor }, set: { value in
-                            if let value { search.anchor = value }
-                        }), anchor: .top)
+                        .scrollPosition(id: $scrollID, anchor: .top)
                         .scrollDismissesKeyboard(.interactively)
-                        .onChange(of: scrollReset) { _, _ in proxy.scrollTo("exercise-search-top", anchor: .top) }
+                        .onChange(of: scrollID) { _, id in
+                            guard restoredInitialRow, let id else { return }
+                            let anchor = id == topID ? nil : id
+                            if search.anchor != anchor { search.anchor = anchor }
+                        }
+                        .task {
+                            guard !restoredInitialRow else { return }
+                            if let restoreID, search.showsResults {
+                                // The lazy stack is now mounted with the asynchronously loaded catalog.
+                                await Task.yield()
+                                guard !Task.isCancelled else { return }
+                                proxy.scrollTo(restoreID, anchor: .top)
+                            }
+                            restoredInitialRow = true
+                        }
                     }
                 } else {
                     ProgressView("Carico il catalogo…").frame(maxHeight: .infinity)
@@ -161,14 +187,27 @@ struct ExercisePickerView: View {
                 Button("Vedi gli stili del Turkish get-up") { change { $0.query = "Turkish get-up" } }
             }
         } else {
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-                ForEach(groups) { group in
-                    if let first = group.choices.first {
-                        resultCard(group, first: first).id(group.id)
+            // Observe the row, not whichever card SwiftUI measures first within the grid.
+            let rows = stride(from: 0, to: groups.count, by: columnCount).map { start in
+                ResultRow(id: groups[start].id, groups: Array(groups[start..<min(start + columnCount, groups.count)]))
+            }
+            ForEach(rows) { row in
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(row.groups) { group in
+                        if let first = group.choices.first {
+                            resultCard(group, first: first).frame(maxWidth: .infinity, alignment: .topLeading)
+                        }
                     }
+                    if row.groups.count < columnCount { Color.clear.frame(maxWidth: .infinity).frame(height: 1).accessibilityHidden(true) }
                 }
-            }.scrollTargetLayout()
+                .id(row.id)
+            }
         }
+    }
+
+    private struct ResultRow: Identifiable {
+        let id: String
+        let groups: [ExerciseDiscovery.Group]
     }
 
     private func resultCard(_ group: ExerciseDiscovery.Group, first: ExerciseDiscovery.Item) -> some View {
@@ -244,7 +283,8 @@ struct ExercisePickerView: View {
         update(&value)
         value.anchor = nil
         search = value
-        scrollReset += 1
+        restoreID = nil
+        scrollID = topID
     }
 
     private func loadCatalog() async {
