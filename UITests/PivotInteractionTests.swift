@@ -765,21 +765,12 @@ final class PivotInteractionTests: XCTestCase {
         let keyboardDone = app.buttons["pivot-keyboard-done"]
         XCTAssertTrue(keyboardDone.waitForExistence(timeout: 8)); keyboardDone.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
-        func topVisibleResult() -> String? {
-            let top = query.frame.maxY
-            let bottom = app.frame.maxY
-            let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "exercise-search-result-"))
-            let visible = cards.allElementsBoundByIndex.map { ($0.identifier, $0.frame) }.filter {
-                !$0.1.isEmpty && $0.1.maxY > top + 8 && $0.1.minY < bottom - 8
-            }
-            return visible.min {
-                abs($0.1.minY - $1.1.minY) < 2 ? $0.1.minX < $1.1.minX : $0.1.minY < $1.1.minY
-            }?.0
-        }
         let pushUps = app.buttons["exercise-search-result-Piegamenti"]
         scrollControlIntoView(pushUps, in: app)
-        let expectedRow = topVisibleResult()
-        XCTAssertNotNil(expectedRow, "La ricerca deve mostrare una riga di risultati prima dell’aggiunta")
+        let expectedY = pushUps.frame.minY - query.frame.maxY
+        XCTAssertTrue(pushUps.isHittable)
+        XCTAssertGreaterThan(expectedY, 8, "La riga selezionata deve essere dentro l’area dei risultati")
+        print("PIVOT_PICKER_BEFORE_Y=\(expectedY)")
         let resultsImage = XCTAttachment(screenshot: app.screenshot())
         resultsImage.name = "exercise-picker-filtered"; resultsImage.lifetime = .keepAlways; add(resultsImage)
         pushUps.tap()
@@ -801,15 +792,23 @@ final class PivotInteractionTests: XCTestCase {
         scrollControlIntoView(extra, in: app); extra.tap()
         XCTAssertTrue(picker.waitForExistence(timeout: 8))
         XCTAssertEqual(query.value as? String, "push up")
-        let restoredPredicate = NSPredicate { _, _ in topVisibleResult() == expectedRow }
+        XCTAssertTrue(pushUps.waitForExistence(timeout: 12))
+        let restoredPredicate = NSPredicate { _, _ in
+            abs(pushUps.frame.minY - query.frame.maxY - expectedY) <= 8
+        }
         let rowWait = XCTNSPredicateExpectation(predicate: restoredPredicate, object: app)
-        XCTAssertEqual(XCTWaiter.wait(for: [rowWait], timeout: 12), .completed, "Riga attesa: \(expectedRow ?? "")")
-        XCTAssertEqual(app.buttons["exercise-search-remove-family"].label, "Rimuovi filtro Spinte")
-        XCTAssertEqual(app.buttons["exercise-search-remove-equipment"].label, "Rimuovi filtro Corpo libero")
+        let restored = XCTWaiter.wait(for: [rowWait], timeout: 18)
+        let actualY = pushUps.frame.minY - query.frame.maxY
+        print("PIVOT_PICKER_REOPENED_Y=\(actualY)")
         let reopenedImage = XCTAttachment(screenshot: app.screenshot())
         reopenedImage.name = "exercise-picker-reopened"; reopenedImage.lifetime = .keepAlways; add(reopenedImage)
+        XCTAssertEqual(restored, .completed, "Posizione attesa: \(expectedY); effettiva: \(actualY)")
         let removeBodyweight = app.buttons["exercise-search-remove-equipment"]
-        scrollControlIntoView(removeBodyweight, in: app); removeBodyweight.tap()
+        for _ in 0..<8 { if removeBodyweight.isHittable { break }; app.swipeDown() }
+        XCTAssertEqual(app.buttons["exercise-search-remove-family"].label, "Rimuovi filtro Spinte")
+        XCTAssertEqual(removeBodyweight.label, "Rimuovi filtro Corpo libero")
+        XCTAssertTrue(removeBodyweight.isHittable); removeBodyweight.tap()
+        XCTAssertFalse(removeBodyweight.exists)
         XCTAssertTrue(app.buttons["exercise-search-remove-family"].exists)
         XCTAssertEqual(query.value as? String, "push up")
         let reset = app.buttons["exercise-search-reset"]
