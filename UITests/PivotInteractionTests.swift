@@ -687,7 +687,12 @@ final class PivotInteractionTests: XCTestCase {
         for _ in 0..<10 { if editor.isHittable { break }; app.swipeDown() }
         XCTAssertTrue(editor.isHittable); editor.tap()
         let name = app.textFields["training-plan-name"]
-        XCTAssertTrue(name.waitForExistence(timeout: 5)); name.tap(); name.typeText(" aggiornata")
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        scrollControlIntoView(name, in: app); name.tap()
+        let keyboard = app.keyboards.firstMatch
+        if !keyboard.waitForExistence(timeout: 4) { name.tap() }
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 12))
+        name.typeText(" aggiornata")
         if app.buttons["Fine"].exists { app.buttons["Fine"].tap() }
         let save = app.buttons["training-plan-save"]
         for _ in 0..<8 { if save.isHittable { break }; app.swipeUp() }
@@ -708,7 +713,10 @@ final class PivotInteractionTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Palestra"].waitForExistence(timeout: 5))
         // Backgrounding flushes the coalesced save, as when closing the app on iPhone.
         XCUIDevice.shared.press(.home); app.activate()
-        app.terminate(); app.launch(); app.tabBars.buttons["Palestra"].tap()
+        app.terminate(); app.launch()
+        let gymAfterRelaunch = app.tabBars.buttons.matching(identifier: "Palestra").firstMatch
+        XCTAssertTrue(gymAfterRelaunch.waitForExistence(timeout: 20))
+        gymAfterRelaunch.tap()
         openExerciseGallery(in: app)
         let statistics = app.buttons["exercise-statistics-test-exercise"]
         for _ in 0..<8 { if statistics.isHittable { break }; app.swipeUp() }

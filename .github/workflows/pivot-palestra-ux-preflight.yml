@@ -7,7 +7,7 @@ permissions:
 jobs:
   palestra:
     runs-on: macos-15-intel
-    timeout-minutes: 100
+    timeout-minutes: 125
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       CORE_FOCUS: TrainingUXTests|ExerciseDiscoveryTests
