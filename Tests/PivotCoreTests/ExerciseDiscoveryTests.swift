@@ -63,7 +63,7 @@ final class ExerciseDiscoveryTests: XCTestCase {
         saved.variant = .init(pauseEnabled: true, pauseSeconds: 2, pausePosition: "al petto")
         let original = saved
         let index = ExerciseDiscovery(catalog: try catalog(), known: [saved])
-        var state = ExerciseSearchState(family: .push, equipment: "barbell", position: .bench, query: "con fermo", anchor: "group:Panca piana")
+        var state = ExerciseSearchState(family: .push, equipment: "barbell", position: .bench, query: "con fermo", anchor: "group:Panca piana", scrollOffset: 180)
         let returned = index.results(state).flatMap(\.choices).first { $0.exercise.canonicalID == "existing-bench" }
         XCTAssertEqual(returned?.exercise, original)
         state.clear(.position)
@@ -72,6 +72,7 @@ final class ExerciseDiscoveryTests: XCTestCase {
         XCTAssertEqual(state.query, "con fermo")
         XCTAssertNil(state.position)
         XCTAssertNil(state.anchor)
+        XCTAssertNil(state.scrollOffset)
         XCTAssertFalse(ExerciseSearchState().showsResults)
         XCTAssertEqual(saved, original)
     }

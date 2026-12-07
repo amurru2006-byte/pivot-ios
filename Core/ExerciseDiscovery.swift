@@ -22,6 +22,7 @@ struct ExerciseSearchState: Equatable {
     var query = ""
     var showsAll = false
     var anchor: String?
+    var scrollOffset: Double?
 
     var hasFilters: Bool { family != nil || equipment != nil || position != nil || transition != nil }
     var showsResults: Bool {
@@ -36,6 +37,7 @@ struct ExerciseSearchState: Equatable {
         case .transition: transition = nil
         }
         anchor = nil
+        scrollOffset = nil
     }
 
     enum Filter { case family, equipment, position, transition }

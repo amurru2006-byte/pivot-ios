@@ -14,6 +14,8 @@ struct ExercisePickerView: View {
     @State private var scrollID: String?
     @State private var restoreID: String?
     @State private var restoredInitialRow = false
+    @State private var scrollReset = 0
+    @State private var viewport = ExercisePickerViewport()
     private let topID = "exercise-search-top"
 
     init(search: Binding<ExerciseSearchState>, onSelect: @escaping (TrainingExercise) -> Void) {
@@ -34,7 +36,7 @@ struct ExercisePickerView: View {
                 searchField
                 if let discovery {
                     ScrollViewReader { proxy in
-                        ScrollView {
+                        scrollBehavior(ScrollView {
                             LazyVStack(alignment: .leading, spacing: 12) {
                                 VStack(alignment: .leading, spacing: 18) {
                                     shortcuts
@@ -49,23 +51,7 @@ struct ExercisePickerView: View {
                             .scrollTargetLayout()
                             .padding(.horizontal, 16).padding(.bottom, 24)
                         }
-                        .scrollPosition(id: $scrollID, anchor: .top)
-                        .scrollDismissesKeyboard(.interactively)
-                        .onChange(of: scrollID) { _, id in
-                            guard restoredInitialRow, let id else { return }
-                            let anchor = id == topID ? nil : id
-                            if search.anchor != anchor { search.anchor = anchor }
-                        }
-                        .task {
-                            guard !restoredInitialRow else { return }
-                            if let restoreID, search.showsResults {
-                                // The lazy stack is now mounted with the asynchronously loaded catalog.
-                                await Task.yield()
-                                guard !Task.isCancelled else { return }
-                                proxy.scrollTo(restoreID, anchor: .top)
-                            }
-                            restoredInitialRow = true
-                        }
+                        .scrollDismissesKeyboard(.interactively), proxy: proxy)
                     }
                 } else {
                     ProgressView("Carico il catalogo…").frame(maxHeight: .infinity)
@@ -77,6 +63,33 @@ struct ExercisePickerView: View {
             .pivotKeyboardToolbar()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Annulla") { dismiss() } } }
             .task { await loadCatalog() }
+        }
+    }
+
+    @ViewBuilder private func scrollBehavior<ScrollContent: View>(_ content: ScrollContent, proxy: ScrollViewProxy) -> some View {
+        if #available(iOS 18.0, *) {
+            content.modifier(ExercisePickerExactScroll(viewport: viewport, savedOffset: search.scrollOffset,
+                                                     scrollReset: scrollReset) { offset in
+                if search.scrollOffset != offset { search.scrollOffset = offset }
+            })
+        } else {
+            content
+                .scrollPosition(id: $scrollID, anchor: .top)
+                .onChange(of: scrollID) { _, id in
+                    guard restoredInitialRow, let id else { return }
+                    let anchor = id == topID ? nil : id
+                    if search.anchor != anchor { search.anchor = anchor }
+                }
+                .task {
+                    guard !restoredInitialRow else { return }
+                    if let restoreID, search.showsResults {
+                        // The lazy stack is now mounted with the asynchronously loaded catalog.
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        proxy.scrollTo(restoreID, anchor: .top)
+                    }
+                    restoredInitialRow = true
+                }
         }
     }
 
@@ -282,9 +295,12 @@ struct ExercisePickerView: View {
         var value = search
         update(&value)
         value.anchor = nil
+        value.scrollOffset = nil
         search = value
         restoreID = nil
         scrollID = topID
+        viewport.offset = nil
+        scrollReset += 1
     }
 
     private func loadCatalog() async {
@@ -300,5 +316,49 @@ struct ExercisePickerView: View {
             ExerciseDiscovery(catalog: entries, known: TrainingIdentity.allExercises(library))
         }.value
         if !Task.isCancelled { discovery = index }
+    }
+}
+
+
+// Measuring the offset should not itself redraw the catalog during a swipe.
+private final class ExercisePickerViewport {
+    var offset: Double?
+}
+
+@available(iOS 18.0, *)
+private struct ExercisePickerExactScroll: ViewModifier {
+    let viewport: ExercisePickerViewport
+    let savedOffset: Double?
+    let scrollReset: Int
+    let saveOffset: (Double) -> Void
+    @State private var position = ScrollPosition()
+    @State private var restored = false
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: Double.self) { geometry in
+                max(0, Double(geometry.contentOffset.y + geometry.contentInsets.top))
+            } action: { _, offset in
+                if restored { viewport.offset = offset }
+            }
+            .task {
+                guard !restored else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                if let savedOffset, savedOffset > 0 {
+                    viewport.offset = savedOffset
+                    // A partially visible row must stay visible, not snap to the next row.
+                    position.scrollTo(y: CGFloat(savedOffset))
+                }
+                restored = true
+            }
+            .onChange(of: scrollReset) { _, _ in
+                viewport.offset = 0
+                position.scrollTo(edge: .top)
+            }
+            .onDisappear {
+                if let offset = viewport.offset { saveOffset(offset) }
+            }
     }
 }
