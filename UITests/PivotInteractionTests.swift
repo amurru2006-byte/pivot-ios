@@ -811,7 +811,10 @@ final class PivotInteractionTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Piegamenti"].waitForExistence(timeout: 8))
         let incline = app.buttons["exercise-search-choice-catalog:Incline_Push-Up"]
         scrollControlIntoView(incline, in: app); incline.tap()
-        let zoom = app.buttons["exercise-pilot-zoom"]
+        // Wait for the push transition before looking inside the detail view.
+        let setupExercise = app.navigationBars["Imposta esercizio"].firstMatch
+        XCTAssertTrue(setupExercise.waitForExistence(timeout: 15))
+        let zoom = app.scrollViews.buttons.matching(identifier: "exercise-pilot-zoom").firstMatch
         XCTAssertTrue(zoom.waitForExistence(timeout: 8))
         let mediaImage = XCTAttachment(screenshot: app.screenshot())
         mediaImage.name = "exercise-picker-incline-media"; mediaImage.lifetime = .keepAlways; add(mediaImage)

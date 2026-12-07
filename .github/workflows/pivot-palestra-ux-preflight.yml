@@ -45,6 +45,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build \
             2>&1 | tee build/palestra-evidence/iphone-build.log
       - name: Select iOS 26.2 simulator and build UITests
+        id: build_ui
         run: |
           xcrun simctl list devices available -j |
             jq '{devices: {"com.apple.CoreSimulator.SimRuntime.iOS-26-2": .devices["com.apple.CoreSimulator.SimRuntime.iOS-26-2"]}}' \
@@ -60,17 +61,6 @@ jobs:
             2>&1 | tee build/palestra-evidence/simulator-build.log
           find build/PalestraSimulator/Build/Products -maxdepth 1 -name '*.xctestrun' -type f > build/palestra-xctestruns.txt
           test "$(wc -l < build/palestra-xctestruns.txt)" -eq 1
-      - name: Run focused UI tests
-        run: |
-          cases=()
-          while IFS= read -r test; do
-            if [ -n "$test" ]; then cases+=("-only-testing:PivotUITests/$test"); fi
-          done <<< "$UI_FOCUS"
-          test "${#cases[@]}" -eq 3
-          xcodebuild test-without-building -xctestrun "$(cat build/palestra-xctestruns.txt)" \
-            -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
-            -resultBundlePath build/PalestraFocus.xcresult "${cases[@]}" \
-            2>&1 | tee build/palestra-evidence/ui-focus.log
       - name: Run Core regressions for imports, identity and recovery
         run: swift test --filter "$CORE_REGRESSION" 2>&1 | tee build/palestra-evidence/core-regression.log
       - name: Run UI regressions for import, guides and workout
@@ -84,6 +74,18 @@ jobs:
             -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
             -resultBundlePath build/PalestraRegression.xcresult "${cases[@]}" \
             2>&1 | tee build/palestra-evidence/ui-regression.log
+      - name: Run focused UI tests
+        if: ${{ !cancelled() && steps.build_ui.outcome == 'success' }}
+        run: |
+          cases=()
+          while IFS= read -r test; do
+            if [ -n "$test" ]; then cases+=("-only-testing:PivotUITests/$test"); fi
+          done <<< "$UI_FOCUS"
+          test "${#cases[@]}" -eq 3
+          xcodebuild test-without-building -xctestrun "$(cat build/palestra-xctestruns.txt)" \
+            -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
+            -resultBundlePath build/PalestraFocus.xcresult "${cases[@]}" \
+            2>&1 | tee build/palestra-evidence/ui-focus.log
       - name: Verify exact test cases and totals
         run: |
           python3 - <<'PY'
