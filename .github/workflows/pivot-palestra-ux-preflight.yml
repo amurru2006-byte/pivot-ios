@@ -11,7 +11,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       CORE_FOCUS: TrainingUXTests|ExerciseDiscoveryTests
-      CORE_REGRESSION: TrainingProgramTests|TrainingProgramProtectionTests|TrainingGuideTests|TrainingIdentityTests|TrainingHistoryTests|TrainingEffortTimingTests|TrainingWorkoutContextTests|WorkoutRestAlarmTests|WorkoutRestChimeTests|InterfaceAndTrainingTests|StrengthProgressionTests
+      CORE_REGRESSION: TrainingProgramTests|TrainingProgramProtectionTests|TrainingStructuredProgrammingTests|TrainingGuideTests|TrainingIdentityTests|TrainingHistoryTests|TrainingEffortTimingTests|TrainingWorkoutContextTests|WorkoutRestAlarmTests|WorkoutRestChimeTests|InterfaceAndTrainingTests|StrengthProgressionTests
       UI_FOCUS: |
         TrainingUXInteractionTests/testImportCancellationExplicitActivationRenamedReuseAndArchive
         TrainingUXInteractionTests/testKeyboardTimerOrderAndTransparentAreaPassesThrough

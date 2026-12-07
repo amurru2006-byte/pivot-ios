@@ -89,7 +89,7 @@ private struct PivotKeyboardToolbar: ViewModifier {
     @State private var scopeID = UUID()
     @ObservedObject private var owner = PivotKeyboardOwner.shared
     func body(content: Content) -> some View {
-        content.onAppear { if enabled { owner.claim(scopeID) } }.onDisappear { owner.release(scopeID) }
+        content.onAppear { owner.claim(scopeID) }.onDisappear { owner.release(scopeID) }
             .toolbar {
                 if enabled && owner.scopes.last == scopeID {
                     ToolbarItemGroup(placement: .keyboard) {

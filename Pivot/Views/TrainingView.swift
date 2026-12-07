@@ -484,10 +484,12 @@ struct TrainingSessionView: View {
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { event in
-                workoutKeyboardVisible = WorkoutKeyboardDock<EmptyView>.keyboardIsDocked(event)
+                guard !selectingExercise, setOptions == nil, reportingConcern == nil else { return }
+                let visible = WorkoutKeyboardDock<EmptyView>.keyboardIsDocked(event)
+                if workoutKeyboardVisible != visible { workoutKeyboardVisible = visible }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                workoutKeyboardVisible = false
+                if workoutKeyboardVisible { workoutKeyboardVisible = false }
             }
             .overlay { WorkoutCelebrationOverlay(enabled: !sharing && !selectingExercise && setOptions == nil && skippingExercise == nil && reportingConcern == nil, sessionID: session.id) }
             .sheet(item: $reportingConcern) { target in
