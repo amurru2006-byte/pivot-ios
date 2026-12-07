@@ -10,6 +10,7 @@ final class TrainingUXInteractionTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--interaction-test", "--training-test", "--training-ux-test"]
+        app.launchEnvironment["PIVOT_QA_TRAINING_ID"] = UUID().uuidString
         if layout { app.launchArguments.append("--training-layout-test") }
         app.launch()
         let gym = app.tabBars.buttons["Palestra"]

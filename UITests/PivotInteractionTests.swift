@@ -457,6 +457,7 @@ final class PivotInteractionTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--interaction-test", "--training-test", "--training-layout-test"]
+        app.launchEnvironment["PIVOT_QA_TRAINING_ID"] = UUID().uuidString
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["Palestra"].waitForExistence(timeout: 15))
         app.tabBars.buttons["Palestra"].tap()
@@ -673,7 +674,10 @@ final class PivotInteractionTests: XCTestCase {
     }
     func testTrainingRevisionStatisticsAndOfflineExtraPickerAreReachable() {
         continueAfterFailure = false
-        let app = XCUIApplication(); app.launchArguments = ["--interaction-test", "--training-test", "--training-edit-test"]; app.launch()
+        let app = XCUIApplication()
+        app.launchArguments = ["--interaction-test", "--training-test", "--training-edit-test"]
+        app.launchEnvironment["PIVOT_QA_TRAINING_ID"] = UUID().uuidString
+        app.launch()
         XCTAssertTrue(app.tabBars.buttons["Palestra"].waitForExistence(timeout: 10)); app.tabBars.buttons["Palestra"].tap()
         let importer = app.buttons["import-training-fixture"]
         for _ in 0..<10 { if importer.isHittable { break }; app.swipeUp() }
@@ -727,6 +731,7 @@ final class PivotInteractionTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--interaction-test", "--training-test", "--training-edit-test"]
+        app.launchEnvironment["PIVOT_QA_TRAINING_ID"] = UUID().uuidString
         app.launch()
         let gym = app.tabBars.buttons["Palestra"]
         XCTAssertTrue(gym.waitForExistence(timeout: 15)); gym.tap()
@@ -1049,7 +1054,10 @@ final class PivotInteractionTests: XCTestCase {
             }
             return false
         }
-        let app = XCUIApplication(); app.launchArguments = ["--interaction-test", "--training-test"]; app.launch()
+        let app = XCUIApplication()
+        app.launchArguments = ["--interaction-test", "--training-test"]
+        app.launchEnvironment["PIVOT_QA_TRAINING_ID"] = UUID().uuidString
+        app.launch()
         XCTAssertTrue(app.tabBars.buttons["Palestra"].waitForExistence(timeout: 10))
         app.tabBars.buttons["Palestra"].tap()
         let importer = app.buttons["import-training-fixture"]
