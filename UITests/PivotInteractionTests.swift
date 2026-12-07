@@ -761,7 +761,19 @@ final class PivotInteractionTests: XCTestCase {
         let bodyweight = app.buttons["exercise-search-bodyweight"]
         scrollControlIntoView(bodyweight, in: app); bodyweight.tap()
         let query = app.textFields["exercise-search-query"]
-        XCTAssertTrue(query.waitForExistence(timeout: 8)); query.tap(); query.typeText("push up")
+        let keyboard = app.keyboards.firstMatch
+        func typeWithKeyboard(_ text: String, into field: XCUIElement) {
+            XCTAssertTrue(field.waitForExistence(timeout: 10))
+            XCTAssertTrue(field.isHittable)
+            field.tap()
+            if !keyboard.waitForExistence(timeout: 4) {
+                field.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
+            }
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 12), "Tastiera non aperta per \(field.identifier)")
+            app.typeText(text)
+        }
+        typeWithKeyboard("push up", into: query)
+        XCTAssertEqual(query.value as? String, "push up")
         let keyboardDone = app.buttons["pivot-keyboard-done"]
         XCTAssertTrue(keyboardDone.waitForExistence(timeout: 8)); keyboardDone.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
@@ -782,7 +794,9 @@ final class PivotInteractionTests: XCTestCase {
         let mediaImage = XCTAttachment(screenshot: app.screenshot())
         mediaImage.name = "exercise-picker-incline-media"; mediaImage.lifetime = .keepAlways; add(mediaImage)
         let reps = app.textFields["exercise-repetitions"]
-        scrollControlIntoView(reps, in: app); reps.tap(); reps.typeText("8")
+        scrollControlIntoView(reps, in: app)
+        typeWithKeyboard("8", into: reps)
+        XCTAssertEqual(reps.value as? String, "8")
         XCTAssertTrue(keyboardDone.waitForExistence(timeout: 8)); keyboardDone.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
         let addExercise = app.buttons["Usa questo esercizio"]
