@@ -123,7 +123,8 @@ enum TrainingRecords {
             var corrected = original
             corrected.exercise = source.exercise.name; corrected.value = source.value
             if original.kind == .personalRecord {
-                guard let previous = earlier.filter({ sameExercise($0.exercise, source.exercise) }).map(\.value).max(), source.value > previous + 0.01 else { continue }
+                let comparable = earlier.filter { TrainingIdentity.same($0.exercise, source.exercise) }
+                guard let previous = comparable.map(\.value).max(), source.value > previous + 0.01 else { continue }
                 corrected.previousValue = previous
                 corrected.id = "pr:\(source.sessionID):\(source.set.id):\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), source.value))"
             } else {
