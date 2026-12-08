@@ -66,6 +66,7 @@ struct TrainingView: View {
     @State private var message: String?
     @State private var editingPlan: TrainingPlan?
     @State private var newPlan = false
+    @State private var showRetroactiveWorkout = false
     @State private var reportDate = Date()
     @State private var reportURL: URL?
     @State private var showingReport = false
@@ -74,6 +75,17 @@ struct TrainingView: View {
         PivotScreen {
             PivotHeader(title: "Il tuo allenamento", subtitle: "La scheda del personal, i tuoi carichi, i tuoi progressi.")
             if !library.plans.isEmpty { TrainingProgramSelector() }
+            if let plan = library.activePlan, !plan.orderedDays.isEmpty {
+                Menu {
+                    Button("Registra allenamento già svolto") { showRetroactiveWorkout = true }
+                        .accessibilityIdentifier("retroactive-workout-menu-item")
+                } label: {
+                    Label("Altre azioni", systemImage: "ellipsis.circle")
+                }
+                .buttonStyle(PivotSecondaryButton())
+                .disabled(store.locked || store.isRestoring)
+                .accessibilityIdentifier("training-more-actions")
+            }
             Button { importing = true } label: { Label(busy ? "Leggo la scheda…" : "Importa nuova scheda PDF", systemImage: "square.and.arrow.down") }.buttonStyle(PivotPrimaryButton()).disabled(store.locked || busy)
             NavigationLink { StrengthRanksView() } label: {
                 Label("Rank e profilo forza", systemImage: "medal.fill")
@@ -320,6 +332,24 @@ struct TrainingView: View {
                 else { TrainingPlanEditor(plan: plan) }
             }
             .sheet(isPresented: $newPlan) { TrainingPlanEditor() }
+            .sheet(isPresented: $showRetroactiveWorkout) {
+                if let plan = library.activePlan {
+                    NavigationStack {
+                        List(plan.orderedDays) { day in
+                            NavigationLink(day.name) {
+                                RetroactiveWorkoutEditor(session: library.makeSession(plan: plan, day: day, eventID: nil))
+                            }
+                            .accessibilityIdentifier("retroactive-day-\(day.id)")
+                        }
+                        .navigationTitle("Allenamento già svolto")
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Chiudi") { showRetroactiveWorkout = false }
+                            }
+                        }
+                    }
+                }
+            }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf]) { result in
                 switch result {
                 case .success(let url): Task {
@@ -373,6 +403,113 @@ struct TrainingView: View {
         } catch { message = error.localizedDescription }
     }
     #endif
+}
+
+private struct RetroactiveWorkoutEditor: View {
+    @EnvironmentObject private var store: PivotStore
+    @State private var draft: TrainingSession
+    @State private var from: Date
+    @State private var to: Date
+    @State private var selected = Set<UUID>()
+    @State private var saving = false
+    @State private var saved = false
+    @State private var error: String?
+
+    init(session: TrainingSession) {
+        var blank = session
+        for ei in blank.exercises.indices {
+            for si in blank.exercises[ei].sets.indices {
+                var set = blank.exercises[ei].sets[si]
+                set.kg = nil; set.reps = nil; set.externalLoadKg = nil
+                set.leftLoadKg = nil; set.rightLoadKg = nil
+                set.leftReps = nil; set.rightReps = nil
+                set.durationSeconds = nil; set.leftSeconds = nil; set.rightSeconds = nil
+                set.actualRPE = nil; set.actualRIR = nil; set.attemptOutcome = nil; set.toFailure = nil
+                blank.exercises[ei].sets[si] = set
+            }
+        }
+        let now = Date()
+        _draft = State(initialValue: blank)
+        _from = State(initialValue: now)
+        _to = State(initialValue: now)
+    }
+
+    var body: some View {
+        Form {
+            Section("Quando l’hai svolto?") {
+                DatePicker("Inizio effettivo", selection: $from, in: ...Date())
+                DatePicker("Fine effettiva", selection: $to, in: ...Date())
+                Text("Inserisci gli orari reali. Non partiranno timer e la seduta non influirà sulle stime.")
+            }.disabled(saved || saving)
+            if let error { Text(error).foregroundStyle(PivotTheme.amber) }
+            if saved {
+                Text("Allenamento nello storico").accessibilityIdentifier("retroactive-workout-saved")
+            } else {
+                ForEach(draft.exercises.indices, id: \.self) { ei in
+                    Section(draft.exercises[ei].exercise.name) {
+                        ForEach(draft.exercises[ei].sets.indices, id: \.self) { si in
+                            retroactiveSet(ei, si)
+                        }
+                    }
+                }
+                Button("Salva nello storico") { Task { await save() } }
+                    .disabled(saving || store.locked || store.isRestoring || selected.isEmpty || from >= to)
+                    .accessibilityIdentifier("save-retroactive-workout")
+            }
+        }
+        .navigationTitle(draft.dayName)
+        .interactiveDismissDisabled(saving)
+    }
+
+    private func retroactiveSet(_ ei: Int, _ si: Int) -> some View {
+        let exercise = draft.exercises[ei].exercise
+        let set = draft.exercises[ei].sets[si]
+        let selectedBinding = Binding(get: { selected.contains(set.id) }, set: { active in
+            if active { selected.insert(set.id) } else { selected.remove(set.id) }
+        })
+        return VStack(alignment: .leading, spacing: 8) {
+            Toggle("Serie \(set.number) svolta", isOn: selectedBinding)
+                .accessibilityIdentifier("retroactive-set-\(ei)-\(si)")
+            if selected.contains(set.id) {
+                if exercise.usesDuration {
+                    if exercise.weightedHold == true {
+                        DecimalField(title: "Zavorra", unit: "kg", value: $draft.exercises[ei].sets[si].externalLoadKg)
+                    }
+                    if exercise.separateSides == true {
+                        IntegerField(title: "Sinistra · s", value: $draft.exercises[ei].sets[si].leftSeconds)
+                        IntegerField(title: "Destra · s", value: $draft.exercises[ei].sets[si].rightSeconds)
+                    } else {
+                        IntegerField(title: "Durata · s", value: $draft.exercises[ei].sets[si].durationSeconds)
+                    }
+                } else if !(exercise.separateSides == true && set.prescription != nil) {
+                    if !exercise.excludesStrengthMetrics || exercise.separateSides == true {
+                        DecimalField(title: "Carico", unit: "kg", value: $draft.exercises[ei].sets[si].kg)
+                    }
+                    if set.prescription?.attemptRole == nil {
+                        IntegerField(title: "Reps", value: $draft.exercises[ei].sets[si].reps)
+                    }
+                }
+                TrainingProgramSetEntry(set: $draft.exercises[ei].sets[si], exercise: exercise)
+            }
+        }.disabled(saving)
+    }
+
+    @MainActor private func save() async {
+        guard !saved, !saving, !store.locked, !store.isRestoring else { return }
+        saving = true
+        defer { saving = false }
+        do {
+            var completed = try TrainingRetroactiveRecording.completed(draft, performedFrom: from, performedTo: to,
+                                                                        performedSetIDs: selected)
+            completed.prescriptionSnapshot = completed.prescriptionSnapshot?.captured(at: completed.retroactiveRecordedAt ?? completed.updatedAt)
+            guard store.saveTraining(completed, tips: [:], event: nil, historicalEdit: true) else {
+                error = store.error ?? "La seduta non è stata salvata."
+                return
+            }
+            saved = true
+            error = await store.flushWorkoutChanges() ? nil : "L’allenamento è in memoria, ma il salvataggio su disco non è confermato. Tieni Pivot aperto e riprova il salvataggio nelle Impostazioni."
+        } catch { self.error = error.localizedDescription }
+    }
 }
 
 struct TrainingSessionView: View {
@@ -571,7 +708,10 @@ struct TrainingSessionView: View {
                     Text("Tempo effettivo, escluse le interruzioni: " + TrainingEffortTiming.clock(Int(effective)))
                         .font(.caption).accessibilityIdentifier("workout-effective-duration")
                 }
-                if session.end != nil {
+                if let recorded = session.retroactiveRecordedAt {
+                    Text("Inserito il \(PivotDate.shortDate(recorded)) · escluso dalle stime dei tempi")
+                        .font(.caption).accessibilityIdentifier("retroactive-workout-history-label")
+                } else if session.end != nil {
                     Toggle("Escludi questa seduta dalle stime", isOn: Binding(get: { session.durationExcluded == true }, set: { session.durationExcluded = $0 }))
                         .font(.caption).accessibilityIdentifier("training-duration-exclude").disabled(store.locked)
                 }
