@@ -18,6 +18,7 @@ enum WorkoutRuntime {
         }
         guard !store.locked, !store.isLoading, !store.isRestoring,
               var session = store.data.training?.sessions.first(where: { $0.id.uuidString == sessionID }), session.end == nil else { throw TrainingError.invalidPlan }
+        if session.isSuspended { status = "Allenamento sospeso: riprendilo in Pivot"; return }
         status = ""
         if ["pause", "reset", "next"].contains(action) {
             if action == "pause" { session.rest?.togglePause() }
@@ -113,7 +114,7 @@ enum WorkoutRuntime {
         if start { status = "" }
         guard let latest = store.data.training?.sessions.first(where: { $0.id == session.id }), latest.updatedAt <= session.updatedAt else { return }
         let activities = Activity<WorkoutAttributes>.activities.filter { $0.attributes.sessionID == session.id.uuidString }
-        guard session.end == nil else {
+        guard session.end == nil && !session.isSuspended else {
             for activity in activities { await activity.end(nil, dismissalPolicy: .immediate) }
             await scheduleRest(session); return
         }

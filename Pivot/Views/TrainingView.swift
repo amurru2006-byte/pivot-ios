@@ -547,7 +547,7 @@ struct TrainingSessionView: View {
     }
     private var sessionHeader: some View {
         PivotCard(tint: PivotTheme.accent) {
-            Text(!hasStarted ? "Pronto per iniziare" : session.end == nil ? "Allenamento in corso" : "Allenamento terminato").font(.headline)
+            Text(!hasStarted ? "Pronto per iniziare" : session.end != nil ? "Allenamento terminato" : session.isSuspended ? "Allenamento sospeso" : "Allenamento in corso").font(.headline)
             if let name = session.prescriptionSnapshot?.planName ?? session.programName {
                 Text("Programma della sessione: " + name).accessibilityIdentifier("session-program-name")
                 if let week = session.programWeekNumber { Text("W\(week) · \(session.prescriptionSnapshot?.phase?.label ?? session.phase?.label ?? "fase non dichiarata")") }
@@ -567,6 +567,10 @@ struct TrainingSessionView: View {
                 ClockField(title: "Inizio", value: Binding(get: { session.start }, set: { if let date = $0 { session.start = date } }), fallback: session.start)
                 ClockField(title: "Fine", value: $session.end, fallback: Date())
                 SavedTrainingDurationView(session: session)
+                if session.interruptions?.isEmpty == false, let effective = TrainingSessionSuspension.effectiveSeconds(session), effective < Double(Int.max) {
+                    Text("Tempo effettivo, escluse le interruzioni: " + TrainingEffortTiming.clock(Int(effective)))
+                        .font(.caption).accessibilityIdentifier("workout-effective-duration")
+                }
                 if session.end != nil {
                     Toggle("Escludi questa seduta dalle stime", isOn: Binding(get: { session.durationExcluded == true }, set: { session.durationExcluded = $0 }))
                         .font(.caption).accessibilityIdentifier("training-duration-exclude").disabled(store.locked)
@@ -577,6 +581,14 @@ struct TrainingSessionView: View {
                     .buttonStyle(PivotPrimaryButton()).disabled(store.locked || starting)
             }
             if hasStarted && session.end == nil {
+                Button(session.isSuspended ? "Riprendi allenamento" : "Sospendi allenamento") {
+                    let before = session
+                    let resuming = session.isSuspended
+                    let changed = resuming ? TrainingSessionSuspension.resume(&session) : TrainingSessionSuspension.suspend(&session)
+                    if changed && !save(startLiveActivity: resuming) { session = before }
+                }
+                .buttonStyle(PivotSecondaryButton()).disabled(store.locked || store.isRestoring || finishing)
+                .accessibilityIdentifier("workout-suspension-toggle")
                 Button("Termina e salva allenamento") { Task { await finishAndExport() } }
                     .buttonStyle(PivotPrimaryButton()).disabled(store.locked || finishing)
                     .accessibilityIdentifier("finish-workout-top")
@@ -596,7 +608,7 @@ struct TrainingSessionView: View {
         let log = session.exercises[index]
         let exercise = log.exercise
         let library = store.data.training ?? TrainingLibrary()
-        let canEnterSeries = hasStarted && session.end == nil && log.skipped != true
+        let canEnterSeries = hasStarted && session.end == nil && !session.isSuspended && log.skipped != true
         let activeSetID = canEnterSeries ? log.sets.first(where: { !$0.isResolved })?.id : nil
         let comparable = canEnterSeries ? TrainingSetEntry.previousSets(for: log, session: session, library: library) : [:]
         let previous = canEnterSeries ? nil : library.previous(exerciseID: exercise.canonicalID, before: session.start, excluding: session.id)
@@ -995,6 +1007,7 @@ struct TrainingSessionView: View {
         }
     }
     private func toggleSetCompletion(exerciseIndex: Int, setIndex: Int, exercise: TrainingExercise, recordedLate: Bool = false) {
+        guard !session.isSuspended else { message = "Riprendi l’allenamento prima di registrare una serie."; return }
         let outcome = TrainingCompletion.toggle(in: &session, exerciseIndex: exerciseIndex, setIndex: setIndex,
                                                 timingLibrary: store.data.training, recordedLate: recordedLate)
         if outcome == .invalid {

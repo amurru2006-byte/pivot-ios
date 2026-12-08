@@ -6,7 +6,7 @@ enum TrainingCompletion {
     enum Outcome: Equatable { case performed, skipped, reopened, invalid }
     @discardableResult
     static func toggle(in session: inout TrainingSession, exerciseIndex: Int, setIndex: Int, now: Date = Date(), timingLibrary: TrainingLibrary? = nil, recordedLate: Bool = false) -> Outcome {
-        guard session.exercises.indices.contains(exerciseIndex),
+        guard !session.isSuspended, session.exercises.indices.contains(exerciseIndex),
               session.exercises[exerciseIndex].sets.indices.contains(setIndex),
               session.exercises[exerciseIndex].skipped != true else { return .invalid }
         let exercise = session.exercises[exerciseIndex].exercise

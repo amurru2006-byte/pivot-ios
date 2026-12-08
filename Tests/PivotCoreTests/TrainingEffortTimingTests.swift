@@ -134,4 +134,39 @@ final class TrainingEffortTimingTests: XCTestCase {
         }
         XCTAssertEqual(TrainingEffortTiming.estimate(key: "qa", seed: 60, library: library), 55)
     }
+
+    func testSuspensionPreservesWorkAndExcludesAffectedIntervalOnly() throws {
+        var value = session()
+        TrainingCompletion.toggle(in: &value, exerciseIndex: 0, setIndex: 0, now: now)
+        let due = try XCTUnwrap(value.effortWindow?.readyAt)
+        let pause = now.addingTimeInterval(30)
+        XCTAssertTrue(TrainingSessionSuspension.suspend(&value, now: pause))
+        XCTAssertFalse(TrainingSessionSuspension.suspend(&value, now: pause))
+        XCTAssertNil(value.rest)
+        XCTAssertTrue(value.exercises[0].sets[0].done)
+        XCTAssertEqual(TrainingCompletion.toggle(in: &value, exerciseIndex: 0, setIndex: 1, now: pause), .invalid)
+        let restored = try JSONDecoder().decode(TrainingSession.self, from: JSONEncoder().encode(value))
+        XCTAssertTrue(restored.isSuspended)
+        XCTAssertEqual(TrainingSessionSuspension.effectiveSeconds(restored, at: pause.addingTimeInterval(120)), 30)
+        let resume = pause.addingTimeInterval(180)
+        XCTAssertTrue(TrainingSessionSuspension.resume(&value, now: resume))
+        XCTAssertEqual(value.effortWindow?.readyAt, due)
+        XCTAssertEqual(TrainingCompletion.toggle(in: &value, exerciseIndex: 0, setIndex: 1, now: resume.addingTimeInterval(60)), .performed)
+        XCTAssertEqual(value.exercises[0].sets[1].effortTiming?.interval?.exclusions, [.sessionInterruption])
+        XCTAssertEqual(value.exercises[0].sets[1].effortTiming?.eligibleForLearning, false)
+        XCTAssertEqual(TrainingSessionSuspension.effectiveSeconds(value, at: resume.addingTimeInterval(60)), 90)
+    }
+
+    func testFinishingSuspendedWorkoutClosesInterruptionAtRealEnd() throws {
+        var value = session()
+        let pause = now.addingTimeInterval(25)
+        XCTAssertTrue(TrainingSessionSuspension.suspend(&value, now: pause))
+        XCTAssertFalse(TrainingSessionSuspension.resume(&value, now: now))
+        let end = pause.addingTimeInterval(75)
+        let done = try TrainingFinalization.completed(value, now: end)
+        XCTAssertEqual(done.end, end)
+        XCTAssertEqual(done.interruptions?.last?.endedAt, end)
+        XCTAssertFalse(done.isSuspended)
+        XCTAssertEqual(TrainingSessionSuspension.effectiveSeconds(done), 25)
+    }
 }

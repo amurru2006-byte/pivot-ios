@@ -12,6 +12,7 @@ enum TrainingFinalization {
         guard session.start.timeIntervalSince1970.isFinite, end.timeIntervalSince1970.isFinite,
               end >= session.start else { throw FinalizationError.invalidTiming }
         var result = session
+        if result.isSuspended && !TrainingSessionSuspension.closeOpen(&result, at: end) { throw FinalizationError.invalidTiming }
         TrainingCompletion.finishRest(in: &result, now: end)
         result.end = end
         result.updatedAt = now

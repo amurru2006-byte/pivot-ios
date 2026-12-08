@@ -311,6 +311,8 @@ struct TrainingSession: Codable, Identifiable, Equatable {
     var dayID: String? = nil
     var rest: TrainingRest? = nil
     var effortWindow: TrainingEffortWindow? = nil
+    var interruptions: [TrainingSessionInterruption]? = nil
+    var isSuspended: Bool { interruptions?.last.map { $0.endedAt == nil } ?? false }
     // Snapshot of declared context at creation; never inferred retroactively.
     var phase: TrainingPhase? = nil
     var durationExcluded: Bool? = nil
@@ -407,6 +409,7 @@ struct TrainingLibrary: Codable {
                   session.durationPrediction.map({ !$0.sampleIDs.contains(session.id) }) ?? true,
                   session.end.map({ $0 >= session.start }) ?? true,
                   Set(session.exercises.map(\.id)).count == session.exercises.count else { throw TrainingError.invalidPlan }
+            guard TrainingSessionSuspension.isValid(session) else { throw TrainingError.invalidPlan }
             if let rest = session.rest {
                 guard (0...3600).contains(rest.plannedSeconds),
                       rest.remainingWhenPaused.map({ (0...3600).contains($0) }) ?? true,

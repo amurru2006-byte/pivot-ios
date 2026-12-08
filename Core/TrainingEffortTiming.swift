@@ -22,6 +22,7 @@ struct TrainingEffortWindow: Codable, Equatable {
     var previousConfirmation: Date? = nil
     var nominalRecovery: Int? = nil
     var earlyReadyAt: Date? = nil
+    var interrupted: Bool? = nil
     var followsTransition: Bool? = nil
     var lateAt: Date { readyAt.addingTimeInterval(Double(estimatedSeconds)) }
     func lateSeconds(at date: Date) -> Int { max(0, Int(date.timeIntervalSince(lateAt))) }
@@ -121,6 +122,7 @@ enum TrainingEffortTiming {
         let current = log.flatMap { value in value.sets.first(where: { $0.id == setID }).map { key(exercise: value.exercise, sets: TrainingSequence.members(of: $0, in: value)) } }
         var exclusions: [TrainingIntervalMeasurement.Exclusion] = []
         if recordedLate { exclusions.append(.lateLog) }
+        if window.interrupted == true { exclusions.append(.sessionInterruption) }
         if window.followsTransition == true { exclusions.append(.transition) }
         if !window.eligibleForLearning { exclusions.append(.recoveryChanged) }
         if current != window.key { exclusions.append(.incompatibleRound) }

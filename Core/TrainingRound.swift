@@ -38,7 +38,7 @@ struct TrainingRound: Identifiable {
     @discardableResult
     static func complete(in session: inout TrainingSession, exerciseIndex: Int, setID: UUID,
                          now: Date = Date(), library: TrainingLibrary? = nil) -> TrainingCompletion.Outcome {
-        guard session.exercises.indices.contains(exerciseIndex), session.end == nil else { return .invalid }
+        guard !session.isSuspended, session.exercises.indices.contains(exerciseIndex), session.end == nil else { return .invalid }
         let log = session.exercises[exerciseIndex]
         guard log.skipped != true, let set = log.sets.first(where: { $0.id == setID }),
               let round = containing(set, in: log), !round.components.isEmpty else { return .invalid }
