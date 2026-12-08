@@ -70,10 +70,27 @@ jobs:
             if [ -n "$test" ]; then cases+=("-only-testing:PivotUITests/$test"); fi
           done <<< "$UI_REGRESSION"
           test "${#cases[@]}" -eq 4
-          xcodebuild test-without-building -xctestrun "$(cat build/palestra-xctestruns.txt)" \
-            -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
-            -resultBundlePath build/PalestraRegression.xcresult "${cases[@]}" \
-            2>&1 | tee build/palestra-evidence/ui-regression.log
+          run_regression() {
+            xcodebuild test-without-building -xctestrun "$(cat build/palestra-xctestruns.txt)" \
+              -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
+              -resultBundlePath "$1" "${cases[@]}" 2>&1 | tee "$2"
+          }
+          log=build/palestra-evidence/ui-regression.log
+          if run_regression build/PalestraRegression.xcresult "$log"; then
+            exit 0
+          else
+            rc=$?
+          fi
+          # Never retry a failed or skipped test; only recover this runner startup error before any case starts.
+          if grep -Fq 'operation never finished bootstrapping' "$log" &&
+             grep -Fq 'signal kill before establishing connection' "$log" &&
+             ! grep -Eq 'Test Case |Test Suite ' "$log"; then
+            echo '::warning::Simulator runner failed before any test case. Retrying this suite once.'
+            mv "$log" build/palestra-evidence/ui-regression-startup-failure.log
+            run_regression build/PalestraRegressionRetry.xcresult "$log"
+          else
+            exit "$rc"
+          fi
       - name: Run editor and offline picker regression in isolation
         if: ${{ !cancelled() && steps.build_ui.outcome == 'success' }}
         run: |
@@ -127,7 +144,7 @@ jobs:
       - name: Export simulator screenshots and diagnostics
         if: always()
         run: |
-          for case in Focus Regression RegressionPicker; do
+          for case in Focus Regression RegressionRetry RegressionPicker; do
             if [ -d "build/Palestra$case.xcresult" ]; then
               xcrun xcresulttool export attachments --path "build/Palestra$case.xcresult" \
                 --output-path "build/palestra-evidence/screenshots-$case"
