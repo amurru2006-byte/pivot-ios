@@ -5,6 +5,7 @@ on:
     paths:
       - 'Core/Training*.swift'
       - 'Pivot/Services/WorkoutRuntime.swift'
+      - 'Pivot/Views/TrainingView.swift'
       - 'Tests/PivotCoreTests/Training*Tests.swift'
       - '.github/workflows/pivot-palestra-block2-core.yml'
 permissions:

@@ -994,8 +994,9 @@ struct TrainingSessionView: View {
                 .font(.caption).foregroundStyle(PivotTheme.muted)
         }
     }
-    private func toggleSetCompletion(exerciseIndex: Int, setIndex: Int, exercise: TrainingExercise) {
-        let outcome = TrainingCompletion.toggle(in: &session, exerciseIndex: exerciseIndex, setIndex: setIndex, timingLibrary: store.data.training)
+    private func toggleSetCompletion(exerciseIndex: Int, setIndex: Int, exercise: TrainingExercise, recordedLate: Bool = false) {
+        let outcome = TrainingCompletion.toggle(in: &session, exerciseIndex: exerciseIndex, setIndex: setIndex,
+                                                timingLibrary: store.data.training, recordedLate: recordedLate)
         if outcome == .invalid {
             message = exercise.usesDuration ? "Inserisci durata e, se selezionata, zavorra prima di segnare Fatta." : "Inserisci carico e Reps prima di segnare Fatta."
             return
@@ -1005,7 +1006,7 @@ struct TrainingSessionView: View {
             controlsFocusID = nil
         }
         revealedSetID = nil
-        save()
+        if save(), recordedLate { setOptions = nil }
     }
     private func setLocation(_ id: UUID) -> (exercise: Int, set: Int)? {
         for exerciseIndex in session.exercises.indices {
@@ -1084,6 +1085,25 @@ struct TrainingSessionView: View {
                                 Label("Conta \(movement.title) con fotocamera", systemImage: "camera")
                             }
                             .accessibilityIdentifier("workout-camera")
+                        }
+                    }
+                }
+                if set.recordedLate == true || (hasStarted && session.end == nil && !set.isResolved
+                    && !store.locked && !store.isRestoring && session.exercises[exerciseIndex].skipped != true
+                    && TrainingRound.containing(set, in: session.exercises[exerciseIndex]) == nil) {
+                    Section("Registrazione") {
+                        if set.recordedLate == true {
+                            Text("Registrata in ritardo · esclusa dalle stime dei tempi")
+                                .accessibilityIdentifier("set-late-recorded")
+                        } else {
+                            Button("Segna fatta in ritardo") {
+                                toggleSetCompletion(exerciseIndex: exerciseIndex, setIndex: setIndex,
+                                                    exercise: exercise, recordedLate: true)
+                            }
+                            .accessibilityIdentifier("set-record-late")
+                            .disabled(!set.canComplete(exercise))
+                            Text("Salva la prestazione e l’ora del tocco, senza usare l’intervallo per le stime.")
+                                .font(.caption).foregroundStyle(PivotTheme.muted)
                         }
                     }
                 }
