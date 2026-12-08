@@ -803,7 +803,10 @@ final class PivotInteractionTests: XCTestCase {
             field.typeText(text)
         }
         enter("push up", into: query)
-        XCTAssertEqual(query.value as? String, "push up")
+        // The first accessibility snapshot can be stale while keyboard
+        // events and the live search results finish updating.
+        let completeQuery = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "push up"), object: query)
+        XCTAssertEqual(XCTWaiter.wait(for: [completeQuery], timeout: 15), .completed)
         let keyboardDone = app.buttons["pivot-keyboard-done"]
         XCTAssertTrue(keyboardDone.waitForExistence(timeout: 8)); keyboardDone.tap()
         XCTAssertTrue(keyboardDone.waitForNonExistence(timeout: 8))
