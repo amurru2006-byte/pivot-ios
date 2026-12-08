@@ -16,8 +16,8 @@ jobs:
         TrainingUXInteractionTests/testImportCancellationExplicitActivationRenamedReuseAndArchive
         TrainingUXInteractionTests/testKeyboardTimerOrderAndTransparentAreaPassesThrough
         PivotInteractionTests/testExtraExercisePickerRestoresFiltersAndResets
+      UI_REGRESSION_PICKER: PivotInteractionTests/testTrainingRevisionStatisticsAndOfflineExtraPickerAreReachable
       UI_REGRESSION: |
-        PivotInteractionTests/testTrainingRevisionStatisticsAndOfflineExtraPickerAreReachable
         PivotInteractionTests/testTrainingPDFImportSetLoggingAndPersistence
         TrainingProgramInteractionTests/testV2ReviewConfirmationPersistsWithoutStartingASession
         TrainingProgramProtectionInteractionTests/testExplicitV2ActivationSurvivesRelaunchAndNewSessionShowsV2
@@ -69,11 +69,18 @@ jobs:
           while IFS= read -r test; do
             if [ -n "$test" ]; then cases+=("-only-testing:PivotUITests/$test"); fi
           done <<< "$UI_REGRESSION"
-          test "${#cases[@]}" -eq 5
+          test "${#cases[@]}" -eq 4
           xcodebuild test-without-building -xctestrun "$(cat build/palestra-xctestruns.txt)" \
             -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
             -resultBundlePath build/PalestraRegression.xcresult "${cases[@]}" \
             2>&1 | tee build/palestra-evidence/ui-regression.log
+      - name: Run editor and offline picker regression in isolation
+        if: ${{ !cancelled() && steps.build_ui.outcome == 'success' }}
+        run: |
+          xcodebuild test-without-building -xctestrun "$(cat build/palestra-xctestruns.txt)" \
+            -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
+            -resultBundlePath build/PalestraRegressionPicker.xcresult "-only-testing:PivotUITests/$UI_REGRESSION_PICKER" \
+            2>&1 | tee build/palestra-evidence/ui-regression-picker.log
       - name: Run focused UI tests
         if: ${{ !cancelled() && steps.build_ui.outcome == 'success' }}
         run: |
@@ -110,13 +117,17 @@ jobs:
               ui = (evidence / f"ui-{phase}.log").read_text()
               assert re.search(r"^\*\* TEST (?:EXECUTE )?SUCCEEDED \*\*$", ui, re.M), f"missing_xcode_success:{phase}"
               counts[f"ui_{phase}"] = verify_log(ui, os.environ["UI_" + phase.upper()].split())
+          picker = (evidence / "ui-regression-picker.log").read_text()
+          assert re.search(r"^\*\* TEST (?:EXECUTE )?SUCCEEDED \*\*$", picker, re.M), "missing_xcode_success:regression_picker"
+          counts["ui_regression"] += verify_log(picker, [os.environ["UI_REGRESSION_PICKER"]])
+          assert counts["ui_regression"] == 5 and counts["ui_focus"] == 3
           print(counts)
           (evidence / "test-counts.json").write_text(json.dumps(counts) + "\n")
           PY
       - name: Export simulator screenshots and diagnostics
         if: always()
         run: |
-          for case in Focus Regression; do
+          for case in Focus Regression RegressionPicker; do
             if [ -d "build/Palestra$case.xcresult" ]; then
               xcrun xcresulttool export attachments --path "build/Palestra$case.xcresult" \
                 --output-path "build/palestra-evidence/screenshots-$case"
