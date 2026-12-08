@@ -211,7 +211,19 @@ final class TrainingUXInteractionTests: XCTestCase {
         suspension.tap()
         XCTAssertTrue(app.staticTexts["Allenamento in corso"].waitForExistence(timeout: 8))
         tap(options, in: app)
-        XCTAssertTrue(app.staticTexts["set-late-recorded"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Serie 1"].waitForExistence(timeout: 12))
+        let marker = app.staticTexts["set-late-recorded"]
+        let sheet = app.collectionViews.firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 8))
+        // SwiftUI's Form does not expose cells below this half-height sheet
+        // until they are scrolled into the accessibility tree.
+        for _ in 0..<4 {
+            if marker.exists && marker.isHittable { break }
+            let start = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.60, dy: 0.82))
+            let end = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.60, dy: 0.24))
+            start.press(forDuration: 0.06, thenDragTo: end)
+        }
+        XCTAssertTrue(marker.exists && marker.isHittable, "The completed set must retain its late-registration marker after resuming.")
         screenshot("palestra-late-set-recorded", app: app)
         app.navigationBars["Serie 1"].buttons["Fine"].tap()
         XCTAssertTrue(app.navigationBars["Serie 1"].waitForNonExistence(timeout: 10))
