@@ -6,9 +6,11 @@ struct TrainingEffortSample: Codable, Equatable {
     var observedSeconds: Int
     var lateSeconds: Int
     var eligibleForLearning: Bool
+    var interval: TrainingIntervalMeasurement? = nil
     var isValid: Bool {
         !key.isEmpty && key.count <= 2000 && (1...172800).contains(estimatedSeconds)
             && (0...172800).contains(observedSeconds) && lateSeconds == max(0, observedSeconds - estimatedSeconds)
+            && (interval?.isValid ?? true)
     }
 }
 struct TrainingEffortWindow: Codable, Equatable {
@@ -17,6 +19,9 @@ struct TrainingEffortWindow: Codable, Equatable {
     var estimatedSeconds: Int
     var key: String
     var eligibleForLearning: Bool
+    var previousConfirmation: Date? = nil
+    var nominalRecovery: Int? = nil
+    var followsTransition: Bool? = nil
     var lateAt: Date { readyAt.addingTimeInterval(Double(estimatedSeconds)) }
     func lateSeconds(at date: Date) -> Int { max(0, Int(date.timeIntervalSince(lateAt))) }
     var isValid: Bool { readyAt.timeIntervalSinceReferenceDate.isFinite && (1...172800).contains(estimatedSeconds) && !key.isEmpty && key.count <= 2000 }
@@ -75,7 +80,8 @@ enum TrainingEffortTiming {
         let median = values.count % 2 == 0 ? (values[values.count / 2 - 1] + values[values.count / 2]) / 2 : values[values.count / 2]
         return max(seed * 70 / 100, min(seed * 110 / 100, median))
     }
-    static func prepare(in session: inout TrainingSession, library: TrainingLibrary?, now: Date) {
+    static func prepare(in session: inout TrainingSession, library: TrainingLibrary?, now: Date,
+                        previousOccurrenceID: String? = nil) {
         guard session.end == nil, let next = TrainingWorkoutContext.next(in: session, focusedSetID: nil) else { session.effortWindow = nil; return }
         guard let log = session.exercises.first(where: { $0.exercise.id == next.exercise.id }) else { return }
         let members = TrainingSequence.members(of: next.set, in: log)
@@ -85,16 +91,33 @@ enum TrainingEffortTiming {
         let key = Self.key(exercise: next.exercise, sets: group)
         let seconds = estimate(key: key, seed: seed(exercise: next.exercise, sets: group), library: library)
         session.effortWindow = .init(targetSetID: last.id, readyAt: session.rest?.deadline ?? now,
-                                    estimatedSeconds: seconds, key: key, eligibleForLearning: true)
+                                    estimatedSeconds: seconds, key: key, eligibleForLearning: true,
+                                    previousConfirmation: previousOccurrenceID.map { _ in now },
+                                    nominalRecovery: previousOccurrenceID.map { _ in session.rest?.plannedSeconds ?? 0 },
+                                    followsTransition: previousOccurrenceID.map { $0 != next.exercise.id })
     }
-    static func completed(setID: UUID, session: TrainingSession, now: Date) -> TrainingEffortSample? {
+    static func completed(setID: UUID, session: TrainingSession, now: Date, recordedLate: Bool = false) -> TrainingEffortSample? {
         guard let window = session.effortWindow, window.targetSetID == setID, window.isValid,
               now >= window.readyAt, now.timeIntervalSince(window.readyAt) <= 172800 else { return nil }
         let seconds = Int(now.timeIntervalSince(window.readyAt))
         let log = session.exercises.first { $0.sets.contains { $0.id == setID } }
         let current = log.flatMap { value in value.sets.first(where: { $0.id == setID }).map { key(exercise: value.exercise, sets: TrainingSequence.members(of: $0, in: value)) } }
+        var exclusions: [TrainingIntervalMeasurement.Exclusion] = []
+        if recordedLate { exclusions.append(.lateLog) }
+        if window.followsTransition == true { exclusions.append(.transition) }
+        if !window.eligibleForLearning { exclusions.append(.recoveryChanged) }
+        if current != window.key { exclusions.append(.incompatibleRound) }
+        var interval: TrainingIntervalMeasurement?
+        if let prior = window.previousConfirmation, let recovery = window.nominalRecovery {
+            let value = TrainingIntervalMeasurement(previousConfirmation: prior, nominalRecovery: recovery,
+                scheduledDeadline: window.readyAt, completedAt: now, estimatedWork: window.estimatedSeconds,
+                earlyReadyAt: nil, exclusions: exclusions)
+            if value.isValid { interval = value }
+        }
         return .init(key: window.key, estimatedSeconds: window.estimatedSeconds, observedSeconds: seconds,
-                     lateSeconds: max(0, seconds - window.estimatedSeconds), eligibleForLearning: window.eligibleForLearning && current == window.key)
+                     lateSeconds: max(0, seconds - window.estimatedSeconds),
+                     eligibleForLearning: exclusions.isEmpty && (interval?.learningWeight ?? 1) > 0,
+                     interval: interval)
     }
     static func restChanged(in session: inout TrainingSession) {
         session.effortWindow?.eligibleForLearning = false

@@ -66,4 +66,34 @@ final class TrainingEffortTimingTests: XCTestCase {
         TrainingCompletion.toggle(in:&s,exerciseIndex:0,setIndex:1,now:window.lateAt.addingTimeInterval(1))
         XCTAssertNil(s.exercises[0].sets[1].effortTiming)
     }
+
+    func testExplicitLateLogKeepsPerformanceAndTapButDoesNotLearnFromInterval() throws {
+        var ordinary = session()
+        TrainingCompletion.toggle(in: &ordinary, exerciseIndex: 0, setIndex: 0, now: now)
+        let target = try XCTUnwrap(ordinary.effortWindow)
+        let tap = target.lateAt.addingTimeInterval(10)
+        var late = ordinary
+        XCTAssertEqual(TrainingCompletion.toggle(in: &ordinary, exerciseIndex: 0, setIndex: 1, now: tap), .performed)
+        XCTAssertEqual(TrainingCompletion.toggle(in: &late, exerciseIndex: 0, setIndex: 1, now: tap, recordedLate: true), .performed)
+        let ordinarySet = ordinary.exercises[0].sets[1]
+        let lateSet = late.exercises[0].sets[1]
+        XCTAssertEqual(lateSet.kg, ordinarySet.kg)
+        XCTAssertEqual(lateSet.reps, ordinarySet.reps)
+        XCTAssertEqual(lateSet.completedAt, tap)
+        XCTAssertEqual(lateSet.recordedLate, true)
+        XCTAssertNil(ordinarySet.recordedLate)
+        XCTAssertNil(late.exercises[0].sets[0].actualRestSeconds)
+        let ordinaryTiming = try XCTUnwrap(ordinarySet.effortTiming)
+        let lateTiming = try XCTUnwrap(lateSet.effortTiming)
+        XCTAssertTrue(ordinaryTiming.eligibleForLearning)
+        XCTAssertFalse(lateTiming.eligibleForLearning)
+        XCTAssertEqual(ordinaryTiming.lateSeconds, lateTiming.lateSeconds)
+        XCTAssertEqual(lateTiming.interval?.completedAt, tap)
+        XCTAssertEqual(lateTiming.interval?.exclusions, [.lateLog])
+        XCTAssertEqual(lateTiming.interval?.learningWeight, 0)
+        var data = AppData()
+        data.training = TrainingLibrary(sessions: [late])
+        let decoded = try BackupCodec.decode(BackupCodec.encode(data))
+        XCTAssertEqual(decoded.training?.sessions.first?.exercises.first?.sets.last, lateSet)
+    }
 }

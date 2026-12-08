@@ -4,7 +4,7 @@ import Foundation
 /// neither the nominal deadline nor an early ready signal measures lift onset.
 struct TrainingIntervalMeasurement: Codable, Equatable {
     enum Exclusion: String, Codable, Equatable {
-        case retrospective, sessionInterruption, recoveryEdited, recoveryPaused, recoveryReset, transition, incompatibleRound
+        case retrospective, lateLog, sessionInterruption, recoveryEdited, recoveryPaused, recoveryReset, recoveryChanged, transition, incompatibleRound
     }
 
     struct Phases: Equatable {

@@ -3,8 +3,8 @@ on:
   push:
     branches: ['codex/pivot-palestra-block2-sessions']
     paths:
-      - 'Core/TrainingIntervalMeasurement.swift'
-      - 'Tests/PivotCoreTests/TrainingIntervalMeasurementTests.swift'
+      - 'Core/Training*.swift'
+      - 'Tests/PivotCoreTests/Training*Tests.swift'
       - '.github/workflows/pivot-palestra-block2-core.yml'
 permissions:
   contents: read

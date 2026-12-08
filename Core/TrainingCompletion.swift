@@ -5,7 +5,7 @@ import Foundation
 enum TrainingCompletion {
     enum Outcome: Equatable { case performed, skipped, reopened, invalid }
     @discardableResult
-    static func toggle(in session: inout TrainingSession, exerciseIndex: Int, setIndex: Int, now: Date = Date(), timingLibrary: TrainingLibrary? = nil) -> Outcome {
+    static func toggle(in session: inout TrainingSession, exerciseIndex: Int, setIndex: Int, now: Date = Date(), timingLibrary: TrainingLibrary? = nil, recordedLate: Bool = false) -> Outcome {
         guard session.exercises.indices.contains(exerciseIndex),
               session.exercises[exerciseIndex].sets.indices.contains(setIndex),
               session.exercises[exerciseIndex].skipped != true else { return .invalid }
@@ -14,7 +14,7 @@ enum TrainingCompletion {
         let result: Outcome
         if set.isResolved {
             set.done = false; set.skipped = nil; set.completedAt = nil
-            set.effortTiming = nil; session.effortWindow = nil
+            set.effortTiming = nil; set.recordedLate = nil; session.effortWindow = nil
             set.appliedRestSeconds = nil
             if TrainingSequence.members(of: set, in: session.exercises[exerciseIndex]).contains(where: { $0.id == session.rest?.setID }) { session.rest = nil }
             result = .reopened
@@ -38,8 +38,9 @@ enum TrainingCompletion {
             result = .skipped
         } else if set.canComplete(exercise) {
             guard TrainingSequence.canPerform(set, in: session.exercises[exerciseIndex]) else { return .invalid }
-            set.effortTiming = TrainingEffortTiming.completed(setID: set.id, session: session, now: now)
-            finishRest(in: &session, now: now)
+            set.effortTiming = TrainingEffortTiming.completed(setID: set.id, session: session, now: now, recordedLate: recordedLate)
+            set.recordedLate = recordedLate ? true : nil
+            finishRest(in: &session, now: now, captureObservation: !recordedLate)
             set.done = true; set.skipped = nil; set.completedAt = now
             let log = session.exercises[exerciseIndex]
             let seconds = TrainingSequence.restSeconds(after: set, in: log)
@@ -49,12 +50,13 @@ enum TrainingCompletion {
             result = .performed
         } else { return .invalid }
         session.exercises[exerciseIndex].sets[setIndex] = set
-        if result == .performed || result == .skipped { TrainingEffortTiming.prepare(in: &session, library: timingLibrary, now: now) }
+        if result == .performed || result == .skipped { TrainingEffortTiming.prepare(in: &session, library: timingLibrary, now: now,
+            previousOccurrenceID: result == .performed ? exercise.id : nil) }
         return result
     }
-    static func finishRest(in session: inout TrainingSession, now: Date = Date()) {
+    static func finishRest(in session: inout TrainingSession, now: Date = Date(), captureObservation: Bool = true) {
         guard let rest = session.rest else { return }
-        if let ei = session.exercises.firstIndex(where: { $0.id == rest.exerciseID }),
+        if captureObservation, let ei = session.exercises.firstIndex(where: { $0.id == rest.exerciseID }),
            let si = session.exercises[ei].sets.firstIndex(where: { $0.id == rest.setID }) {
             session.exercises[ei].sets[si].actualRestSeconds = rest.elapsed(at: now)
         }
