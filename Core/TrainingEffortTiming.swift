@@ -21,6 +21,7 @@ struct TrainingEffortWindow: Codable, Equatable {
     var eligibleForLearning: Bool
     var previousConfirmation: Date? = nil
     var nominalRecovery: Int? = nil
+    var earlyReadyAt: Date? = nil
     var followsTransition: Bool? = nil
     var lateAt: Date { readyAt.addingTimeInterval(Double(estimatedSeconds)) }
     func lateSeconds(at date: Date) -> Int { max(0, Int(date.timeIntervalSince(lateAt))) }
@@ -74,10 +75,25 @@ enum TrainingEffortTiming {
         let samples = (library?.sessions ?? []).filter { $0.durationExcluded != true }.sorted { $0.start < $1.start }.flatMap(\.exercises).flatMap(\.sets)
             .filter { $0.done && $0.skipped != true }.compactMap(\.effortTiming)
             .filter { $0.key == key && $0.eligibleForLearning && $0.isValid }
-            .map(\.observedSeconds).filter { $0 >= max(10, seed * 2 / 5) && $0 <= min(seed * 135 / 100, seed + 20) }
+            .compactMap { sample -> (seconds: Int, weight: Double)? in
+                let weight = sample.interval?.learningWeight ?? 1
+                guard weight > 0, sample.observedSeconds >= max(10, seed * 2 / 5),
+                      sample.observedSeconds <= min(seed * 135 / 100, seed + 20) else { return nil }
+                return (sample.observedSeconds, weight)
+            }
         guard samples.count >= 3 else { return seed }
-        let values = Array(samples.suffix(12)).sorted()
-        let median = values.count % 2 == 0 ? (values[values.count / 2 - 1] + values[values.count / 2]) / 2 : values[values.count / 2]
+        let values = samples.suffix(12).sorted { $0.seconds < $1.seconds }
+        let half = values.reduce(0.0) { $0 + $1.weight } / 2
+        var accumulated = 0.0
+        var median = seed
+        for (index, item) in values.enumerated() {
+            accumulated += item.weight
+            if abs(accumulated - half) < 0.000001 && index + 1 < values.count {
+                median = (item.seconds + values[index + 1].seconds) / 2
+                break
+            }
+            if accumulated > half { median = item.seconds; break }
+        }
         return max(seed * 70 / 100, min(seed * 110 / 100, median))
     }
     static func prepare(in session: inout TrainingSession, library: TrainingLibrary?, now: Date,
@@ -98,8 +114,9 @@ enum TrainingEffortTiming {
     }
     static func completed(setID: UUID, session: TrainingSession, now: Date, recordedLate: Bool = false) -> TrainingEffortSample? {
         guard let window = session.effortWindow, window.targetSetID == setID, window.isValid,
-              now >= window.readyAt, now.timeIntervalSince(window.readyAt) <= 172800 else { return nil }
-        let seconds = Int(now.timeIntervalSince(window.readyAt))
+              now >= (window.previousConfirmation ?? window.readyAt),
+              now.timeIntervalSince(window.readyAt) <= 172800 else { return nil }
+        let seconds = Int(max(0, now.timeIntervalSince(window.readyAt)))
         let log = session.exercises.first { $0.sets.contains { $0.id == setID } }
         let current = log.flatMap { value in value.sets.first(where: { $0.id == setID }).map { key(exercise: value.exercise, sets: TrainingSequence.members(of: $0, in: value)) } }
         var exclusions: [TrainingIntervalMeasurement.Exclusion] = []
@@ -111,13 +128,24 @@ enum TrainingEffortTiming {
         if let prior = window.previousConfirmation, let recovery = window.nominalRecovery {
             let value = TrainingIntervalMeasurement(previousConfirmation: prior, nominalRecovery: recovery,
                 scheduledDeadline: window.readyAt, completedAt: now, estimatedWork: window.estimatedSeconds,
-                earlyReadyAt: nil, exclusions: exclusions)
+                earlyReadyAt: window.earlyReadyAt.flatMap { $0 <= now && $0 < window.readyAt ? $0 : nil }, exclusions: exclusions)
             if value.isValid { interval = value }
         }
         return .init(key: window.key, estimatedSeconds: window.estimatedSeconds, observedSeconds: seconds,
                      lateSeconds: max(0, seconds - window.estimatedSeconds),
                      eligibleForLearning: exclusions.isEmpty && (interval?.learningWeight ?? 1) > 0,
                      interval: interval)
+    }
+    // Closing a countdown is a ready signal, not the start of the lift or a change to the deadline.
+    static func recordEarlyReady(in session: inout TrainingSession, now: Date) {
+        guard session.rest != nil, var window = session.effortWindow,
+              window.isValid, now < window.readyAt else { return }
+        guard let prior = window.previousConfirmation, now >= prior else {
+            session.effortWindow?.eligibleForLearning = false
+            return
+        }
+        window.earlyReadyAt = min(window.earlyReadyAt ?? now, now)
+        session.effortWindow = window
     }
     static func restChanged(in session: inout TrainingSession) {
         session.effortWindow?.eligibleForLearning = false

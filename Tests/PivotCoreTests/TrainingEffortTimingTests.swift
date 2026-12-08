@@ -96,4 +96,42 @@ final class TrainingEffortTimingTests: XCTestCase {
         let decoded = try BackupCodec.decode(BackupCodec.encode(data))
         XCTAssertEqual(decoded.training?.sessions.first?.exercises.first?.sets.last, lateSet)
     }
+
+    func testEarlyReadyDoesNotBringForwardRedAndPreservesBothWindows() throws {
+        var value = session()
+        TrainingCompletion.toggle(in: &value, exerciseIndex: 0, setIndex: 0, now: now)
+        let before = try XCTUnwrap(value.effortWindow)
+        let ready = before.readyAt.addingTimeInterval(-15)
+        TrainingEffortTiming.recordEarlyReady(in: &value, now: ready)
+        TrainingCompletion.finishRest(in: &value, now: ready)
+        XCTAssertNil(value.rest)
+        XCTAssertEqual(value.effortWindow?.earlyReadyAt, ready)
+        XCTAssertEqual(value.effortWindow?.lateAt, before.lateAt)
+        XCTAssertEqual(value.effortWindow?.lateSeconds(at: before.lateAt.addingTimeInterval(-1)), 0)
+        let confirm = before.lateAt.addingTimeInterval(10)
+        TrainingCompletion.toggle(in: &value, exerciseIndex: 0, setIndex: 1, now: confirm)
+        let effort = try XCTUnwrap(value.exercises[0].sets[1].effortTiming)
+        XCTAssertEqual(effort.lateSeconds, 10)
+        XCTAssertEqual(effort.interval?.learningWeight, 0.7)
+        XCTAssertEqual(effort.interval?.nominalWorkWindow, Double(before.estimatedSeconds + 10))
+        XCTAssertEqual(effort.interval?.earlyWorkWindow, Double(before.estimatedSeconds + 25))
+    }
+
+    func testEarlyButEligibleSamplesContributeLessToTimingEstimate() {
+        var library = TrainingLibrary()
+        for (index, seconds) in [55, 65, 70].enumerated() {
+            let start = now.addingTimeInterval(Double(index * 500))
+            let due = start.addingTimeInterval(60)
+            let interval = TrainingIntervalMeasurement(previousConfirmation: start, nominalRecovery: 60,
+                scheduledDeadline: due, completedAt: due.addingTimeInterval(Double(seconds)),
+                estimatedWork: 60, earlyReadyAt: index == 0 ? nil : due.addingTimeInterval(-20), exclusions: [])
+            var value = session()
+            value.start = start
+            value.exercises[0].sets[0].done = true
+            value.exercises[0].sets[0].effortTiming = .init(key: "qa", estimatedSeconds: 60,
+                observedSeconds: seconds, lateSeconds: max(0, seconds - 60), eligibleForLearning: true, interval: interval)
+            library.sessions.append(value)
+        }
+        XCTAssertEqual(TrainingEffortTiming.estimate(key: "qa", seed: 60, library: library), 55)
+    }
 }

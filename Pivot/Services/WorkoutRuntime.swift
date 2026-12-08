@@ -80,9 +80,9 @@ enum WorkoutRuntime {
         await update(session)
     }
     static func finishRest(_ session: inout TrainingSession) {
-        if let ready = session.effortWindow?.readyAt, ready > Date() { session.effortWindow?.readyAt = Date() }
-        session.effortWindow?.eligibleForLearning = false
-        TrainingCompletion.finishRest(in: &session)
+        let now = Date()
+        TrainingEffortTiming.recordEarlyReady(in: &session, now: now)
+        TrainingCompletion.finishRest(in: &session, now: now)
     }
     static func scheduleRest(_ session: TrainingSession, forceAlarm: Bool = false) async {
         guard !store.isRestoring, !store.isLoading,

@@ -4,6 +4,7 @@ on:
     branches: ['codex/pivot-palestra-block2-sessions']
     paths:
       - 'Core/Training*.swift'
+      - 'Pivot/Services/WorkoutRuntime.swift'
       - 'Tests/PivotCoreTests/Training*Tests.swift'
       - '.github/workflows/pivot-palestra-block2-core.yml'
 permissions:
@@ -11,7 +12,7 @@ permissions:
 jobs:
   timing:
     runs-on: macos-15-intel
-    timeout-minutes: 30
+    timeout-minutes: 55
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
@@ -35,3 +36,10 @@ jobs:
           assert not re.search(r"Test Case[^\n]*\b(?:failed|skipped)\b", log)
           print(f"Verified {len(actual)} exact timing tests")
           PY
+      - name: Compile Pivot for iPhone without signing
+        run: |
+          set -o pipefail
+          bash Scripts/prepare-ios-ci.sh
+          xcodebuild -project Pivot.xcodeproj -scheme Pivot -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
