@@ -341,6 +341,13 @@ struct TrainingLibrary: Codable {
     var catalogChoices: [TrainingCatalogChoice]? = nil
     var activePlan: TrainingPlan? { plans.first { $0.id == activePlanID && $0.archivedAt == nil } }
     var canAddPlan: Bool { plans.count < 50 && plans.filter { $0.archivedAt == nil }.count < 6 }
+    /// An existing session keeps its place, even if its plan was archived or it is suspended.
+    func openSessions(excluding sessionID: UUID) -> [TrainingSession] {
+        sessions.filter { $0.id != sessionID && $0.end == nil }.sorted { lhs, rhs in
+            if lhs.start == rhs.start { return lhs.id.uuidString < rhs.id.uuidString }
+            return lhs.start > rhs.start
+        }
+    }
     func previous(exerciseID: String, before: Date, excluding sessionID: UUID? = nil) -> TrainingExerciseLog? {
         sessions.filter { $0.id != sessionID && $0.end != nil && $0.start <= before }
             .sorted { $0.start > $1.start }.compactMap { $0.exercises.first { $0.exercise.canonicalID == exerciseID && $0.sets.contains(where: \.done) } }.first

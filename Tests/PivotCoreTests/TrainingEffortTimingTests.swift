@@ -169,4 +169,23 @@ final class TrainingEffortTimingTests: XCTestCase {
         XCTAssertFalse(done.isSuspended)
         XCTAssertEqual(TrainingSessionSuspension.effectiveSeconds(done), 25)
     }
+    func testStartingAnotherWorkoutFindsOpenSessionsIncludingSuspendedWithoutMutatingHistory() throws {
+        var current = session()
+        current.id = UUID()
+        var open = session()
+        open.id = UUID()
+        open.start = current.start.addingTimeInterval(-120)
+        var suspended = session()
+        suspended.id = UUID()
+        suspended.start = current.start.addingTimeInterval(-60)
+        XCTAssertTrue(TrainingSessionSuspension.suspend(&suspended, now: current.start))
+        var closed = session()
+        closed.id = UUID()
+        closed.end = current.start
+        var library = TrainingLibrary()
+        library.sessions = [closed, open, current, suspended]
+        XCTAssertEqual(library.openSessions(excluding: current.id).map(\.id), [suspended.id, open.id])
+        XCTAssertEqual(library.sessions, [closed, open, current, suspended])
+    }
+
 }

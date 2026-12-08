@@ -577,8 +577,22 @@ struct TrainingSessionView: View {
                 }
             } else {
                 TrainingDurationForecastView(session: session, event: event)
-                Button(starting ? "Preparo l’allenamento…" : "Inizia allenamento") { startWorkout() }
-                    .buttonStyle(PivotPrimaryButton()).disabled(store.locked || starting)
+                if openWorkoutConflicts.isEmpty {
+                    Button(starting ? "Preparo l’allenamento…" : "Inizia allenamento") { startWorkout() }
+                        .buttonStyle(PivotPrimaryButton()).disabled(store.locked || starting)
+                } else {
+                    Text("Hai già un allenamento aperto").font(.headline)
+                        .accessibilityIdentifier("open-workout-conflict")
+                    Text("Aprilo per riprenderlo o terminarlo prima di iniziare. Le serie già salvate restano nello storico.")
+                        .font(.caption).foregroundStyle(PivotTheme.muted)
+                    ForEach(openWorkoutConflicts) { open in
+                        NavigationLink(value: WorkoutRoute.session(.init(id: open.id, setID: nil))) {
+                            Label("Apri \(open.dayName) · \(PivotDate.shortDate(open.start))", systemImage: "clock.arrow.circlepath")
+                        }
+                        .buttonStyle(PivotSecondaryButton())
+                        .accessibilityIdentifier("open-existing-workout-\(open.id.uuidString)")
+                    }
+                }
             }
             if hasStarted && session.end == nil {
                 Button(session.isSuspended ? "Riprendi allenamento" : "Sospendi allenamento") {
@@ -1325,8 +1339,12 @@ struct TrainingSessionView: View {
         let log = session.exercises[exerciseIndex]
         return hasStarted && !store.locked && !store.isRestoring && TrainingSessionAdjustments.canRemove(at: setIndex, in: log)
     }
+    private var openWorkoutConflicts: [TrainingSession] {
+        store.data.training?.openSessions(excluding: session.id) ?? []
+    }
     private func startWorkout() {
         guard !hasStarted, !starting, !store.locked, !removed else { return }
+        guard openWorkoutConflicts.isEmpty else { return }
         let current = store.data.training ?? .init()
         guard let dayID = session.dayID,
               let fresh = try? TrainingPlanSelection.makeActiveSession(planID: session.planID, dayID: dayID,
@@ -1352,7 +1370,7 @@ struct TrainingSessionView: View {
                 TrainingDurationEstimate.make(session: snapshot, library: library, calendarMinutes: calendarMinutes,
                                               now: now, scheduledStart: now)
             }.value
-            guard !Task.isCancelled, !store.locked, !removed, !hasStarted else { return }
+            guard !Task.isCancelled, !store.locked, !removed, !hasStarted, openWorkoutConflicts.isEmpty else { return }
             guard revision == store.data.updatedAt else { message = "Lo storico è cambiato: ripremi Inizia allenamento."; return }
             session.start = Date()
             session.prescriptionSnapshot = fresh.prescriptionSnapshot?.captured(at: session.start)
