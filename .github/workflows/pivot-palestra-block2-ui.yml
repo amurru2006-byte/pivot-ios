@@ -1,0 +1,82 @@
+name: Pivot Palestra Block 2 UI
+on:
+  push:
+    branches: ['codex/pivot-palestra-block2-sessions']
+    paths:
+      - 'UITests/TrainingUXInteractionTests.swift'
+      - '.github/workflows/pivot-palestra-block2-ui.yml'
+permissions:
+  contents: read
+jobs:
+  workout-ui:
+    runs-on: macos-15-intel
+    timeout-minutes: 85
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      UI_CASE: TrainingUXInteractionTests/testLateSetAndSuspendedWorkoutKeepTheRecordedPerformance
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build for iOS simulator
+        run: |
+          mkdir -p build/block2-ui
+          bash Scripts/prepare-ios-ci.sh
+          xcrun simctl list devices available -j |
+            jq '{devices: {"com.apple.CoreSimulator.SimRuntime.iOS-26-2": .devices["com.apple.CoreSimulator.SimRuntime.iOS-26-2"]}}' > build/block2-ui/devices.json
+          selected="$(python3 Scripts/select_simulator.py build/block2-ui/devices.json --metadata-out build/block2-ui/simulator.json)"
+          echo "PIVOT_SIMULATOR=$selected" >> "$GITHUB_ENV"
+          xcodebuild -project Pivot.xcodeproj -scheme Pivot -configuration Debug \
+            -destination "platform=iOS Simulator,id=$selected" -derivedDataPath build/Block2Simulator \
+            -parallel-testing-enabled NO -jobs 2 'OTHER_SWIFT_FLAGS=$(inherited) -j2' ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- \
+            CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            "CODE_SIGN_ENTITLEMENTS=$PWD/Scripts/simulator-keychain.entitlements" build-for-testing
+          find build/Block2Simulator/Build/Products -maxdepth 1 -name '*.xctestrun' -type f > build/block2-ui/xctestrun.txt
+          test "$(wc -l < build/block2-ui/xctestrun.txt)" -eq 1
+      - name: Exercise late confirmation and pause in the app
+        run: |
+          run_case() {
+            xcodebuild test-without-building -xctestrun "$(cat build/block2-ui/xctestrun.txt)" \
+              -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
+              -resultBundlePath "build/$1.xcresult" "-only-testing:PivotUITests/$UI_CASE" 2>&1 | tee "$2"
+          }
+          log=build/block2-ui/ui.log
+          if run_case Block2UI "$log"; then
+            :
+          else
+            code=$?
+            if grep -Eq 'Timed out waiting for AX loaded notification|signal kill before establishing connection' "$log" &&
+               ! grep -Eq 'Test Case |Test Suite ' "$log"; then
+              mv "$log" build/block2-ui/startup.log
+              run_case Block2UIRetry "$log"
+            else
+              exit "$code"
+            fi
+          fi
+          python3 - <<'PY'
+          import os, pathlib, re, sys
+          sys.path.insert(0, "Scripts")
+          from ui_release_shards import verify_log
+          log = pathlib.Path("build/block2-ui/ui.log").read_text()
+          assert verify_log(log, [os.environ["UI_CASE"]]) == 1
+          assert re.search(r"^\*\* TEST (?:EXECUTE )?SUCCEEDED \*\*$", log, re.M)
+          PY
+      - name: Export synthetic simulator evidence
+        if: always()
+        run: |
+          for test in Block2UI Block2UIRetry; do
+            if [ -d "build/$test.xcresult" ]; then
+              xcrun xcresulttool export attachments --path "build/$test.xcresult" --output-path "build/block2-ui/$test"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Pivot-palestra-block2-ui-evidence
+          path: build/block2-ui/
+          if-no-files-found: warn
+          retention-days: 7

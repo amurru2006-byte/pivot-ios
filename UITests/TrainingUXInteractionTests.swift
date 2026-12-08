@@ -164,6 +164,52 @@ final class TrainingUXInteractionTests: XCTestCase {
         screenshot("palestra-timer-running-keyboard-closed", app: app)
     }
 
+
+    func testLateSetAndSuspendedWorkoutKeepTheRecordedPerformance() {
+        let app = startGym(layout: true)
+        openImport(in: app); saveImport(in: app); activate(in: app)
+        tap(app.buttons["workout-day-test-a"], in: app)
+        tap(app.buttons["Inizia allenamento"], in: app)
+        let kg = app.textFields["weight-test-exercise-0"]
+        let reps = app.textFields["reps-test-exercise-0"]
+        tap(kg, in: app); kg.typeText("20")
+        tap(reps, in: app); reps.typeText("6")
+        let keyboardDone = app.buttons["pivot-keyboard-done"]
+        if keyboardDone.isHittable { keyboardDone.tap() }
+        XCTAssertEqual(kg.value as? String, "20")
+        XCTAssertEqual(reps.value as? String, "6")
+        let options = app.buttons["set-options-test-exercise-0"]
+        tap(options, in: app)
+        tap(app.buttons["set-record-late"], in: app)
+        let permission = app.alerts.firstMatch
+        if permission.waitForExistence(timeout: 2) {
+            for title in ["Allow", "Consenti"] where permission.buttons[title].exists {
+                permission.buttons[title].tap()
+                break
+            }
+        }
+        XCTAssertTrue(app.navigationBars["Serie 1"].waitForNonExistence(timeout: 10))
+        let suspension = app.buttons["workout-suspension-toggle"]
+        for _ in 0..<5 {
+            if suspension.isHittable { break }
+            app.swipeDown()
+        }
+        XCTAssertTrue(suspension.isHittable); suspension.tap()
+        XCTAssertTrue(app.staticTexts["Allenamento sospeso"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["workout-effective-duration"].exists)
+        screenshot("palestra-suspended-workout", app: app)
+        XCTAssertEqual(suspension.label, "Riprendi allenamento")
+        suspension.tap()
+        XCTAssertTrue(app.staticTexts["Allenamento in corso"].waitForExistence(timeout: 8))
+        tap(options, in: app)
+        XCTAssertTrue(app.staticTexts["set-late-recorded"].waitForExistence(timeout: 8))
+        screenshot("palestra-late-set-recorded", app: app)
+        app.navigationBars["Serie 1"].buttons["Fine"].tap()
+        XCTAssertTrue(app.navigationBars["Serie 1"].waitForNonExistence(timeout: 10))
+        XCTAssertEqual(kg.value as? String, "20")
+        XCTAssertEqual(reps.value as? String, "6")
+    }
+
     private func assertDock(fine: XCUIElement, timer: XCUIElement, keyboard: XCUIElement,
                             file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(fine.isHittable, file: file, line: line)
