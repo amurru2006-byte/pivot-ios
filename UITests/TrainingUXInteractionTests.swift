@@ -172,10 +172,19 @@ final class TrainingUXInteractionTests: XCTestCase {
         tap(app.buttons["Inizia allenamento"], in: app)
         let kg = app.textFields["weight-test-exercise-0"]
         let reps = app.textFields["reps-test-exercise-0"]
-        tap(kg, in: app); kg.typeText("20")
-        tap(reps, in: app); reps.typeText("6")
+        let keyboard = app.keyboards.firstMatch
         let keyboardDone = app.buttons["pivot-keyboard-done"]
-        if keyboardDone.isHittable { keyboardDone.tap() }
+        // Navigate each field with the keyboard closed. The separate dock test
+        // covers reaching the reps field while the timer and keyboard overlap.
+        for (field, value) in [(kg, "20"), (reps, "6")] {
+            tap(field, in: app)
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 12))
+            XCTAssertTrue(keyboardDone.waitForExistence(timeout: 8))
+            app.typeText(value)
+            XCTAssertEqual(field.value as? String, value)
+            keyboardDone.tap()
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8))
+        }
         XCTAssertEqual(kg.value as? String, "20")
         XCTAssertEqual(reps.value as? String, "6")
         let options = app.buttons["set-options-test-exercise-0"]
