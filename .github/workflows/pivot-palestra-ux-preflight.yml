@@ -108,7 +108,7 @@ jobs:
               totals = re.findall(r"Executed (\d+) tests, with 0 failures", core)
               assert totals and totals[-1] == str(len(cases))
               ui = (evidence / f"ui-{phase}.log").read_text()
-              assert "** TEST SUCCEEDED **" in ui
+              assert re.search(r"^\*\* TEST (?:EXECUTE )?SUCCEEDED \*\*$", ui, re.M), f"missing_xcode_success:{phase}"
               counts[f"ui_{phase}"] = verify_log(ui, os.environ["UI_" + phase.upper()].split())
           print(counts)
           (evidence / "test-counts.json").write_text(json.dumps(counts) + "\n")
