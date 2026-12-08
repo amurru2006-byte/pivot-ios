@@ -188,4 +188,40 @@ final class TrainingEffortTimingTests: XCTestCase {
         XCTAssertEqual(library.sessions, [closed, open, current, suspended])
     }
 
+    func testRetroactiveWorkoutKeepsResultsWithoutInventingSetTimesOrLearningSamples() throws {
+        let draft = session()
+        let first = draft.exercises[0].sets[0].id
+        let actualStart = now.addingTimeInterval(-3600)
+        let actualEnd = now.addingTimeInterval(-1200)
+        let history = try TrainingRetroactiveRecording.completed(draft, performedFrom: actualStart,
+            performedTo: actualEnd, performedSetIDs: [first], recordedAt: now)
+        XCTAssertEqual(history.start, actualStart)
+        XCTAssertEqual(history.end, actualEnd)
+        XCTAssertEqual(history.retroactiveRecordedAt, now)
+        XCTAssertEqual(history.durationExcluded, true)
+        XCTAssertNil(history.rest)
+        XCTAssertNil(history.effortWindow)
+        XCTAssertTrue(history.exercises[0].sets[0].done)
+        XCTAssertEqual(history.exercises[0].sets[0].kg, 50)
+        XCTAssertEqual(history.exercises[0].sets[0].reps, 3)
+        XCTAssertNil(history.exercises[0].sets[0].completedAt)
+        XCTAssertNil(history.exercises[0].sets[0].actualRestSeconds)
+        XCTAssertNil(history.exercises[0].sets[0].effortTiming)
+        XCTAssertFalse(history.exercises[0].sets[1].done)
+        XCTAssertEqual(try JSONDecoder().decode(TrainingSession.self, from: JSONEncoder().encode(history)), history)
+    }
+
+    func testRetroactiveWorkoutRejectsInventedTimesOrAnExistingLiveSession() throws {
+        var draft = session()
+        let first = draft.exercises[0].sets[0].id
+        let actualStart = now.addingTimeInterval(-3600)
+        XCTAssertThrowsError(try TrainingRetroactiveRecording.completed(draft, performedFrom: actualStart,
+            performedTo: now.addingTimeInterval(1), performedSetIDs: [first], recordedAt: now))
+        XCTAssertThrowsError(try TrainingRetroactiveRecording.completed(draft, performedFrom: actualStart,
+            performedTo: now, performedSetIDs: [UUID()], recordedAt: now))
+        XCTAssertEqual(TrainingCompletion.toggle(in: &draft, exerciseIndex: 0, setIndex: 0, now: now), .performed)
+        XCTAssertThrowsError(try TrainingRetroactiveRecording.completed(draft, performedFrom: actualStart,
+            performedTo: now, performedSetIDs: [first], recordedAt: now))
+    }
+
 }

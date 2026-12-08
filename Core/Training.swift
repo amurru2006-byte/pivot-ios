@@ -312,6 +312,7 @@ struct TrainingSession: Codable, Identifiable, Equatable {
     var rest: TrainingRest? = nil
     var effortWindow: TrainingEffortWindow? = nil
     var interruptions: [TrainingSessionInterruption]? = nil
+    var retroactiveRecordedAt: Date? = nil
     var isSuspended: Bool { interruptions?.last.map { $0.endedAt == nil } ?? false }
     // Snapshot of declared context at creation; never inferred retroactively.
     var phase: TrainingPhase? = nil
