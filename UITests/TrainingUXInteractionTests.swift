@@ -352,7 +352,12 @@ final class TrainingUXInteractionTests: XCTestCase {
         let select = app.switches["retroactive-set-0-0"]
         XCTAssertTrue(select.waitForExistence(timeout: 10))
         XCTAssertFalse(timer.exists)
-        tapForm(select)
+        // SwiftUI exposes the label and the actual switch as nested
+        // controls. Tapping the center of the outer row doesn't toggle it.
+        let thumb = select.switches.firstMatch
+        XCTAssertTrue(thumb.waitForExistence(timeout: 8))
+        tapForm(thumb)
+        XCTAssertEqual(select.value as? String, "1")
         let kg = app.textFields["retroactive-weight-0-0"]
         let reps = app.textFields["retroactive-reps-0-0"]
         let keyboard = app.keyboards.firstMatch
