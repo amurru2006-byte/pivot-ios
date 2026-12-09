@@ -23,9 +23,11 @@ Base congelata: `134f907b505831df5585422d9d51ada99af53c15`, collaudo #13. Nessun
 
 - [Ultimo collaudo cumulativo](https://github.com/amurru2006-byte/pivot-ios/actions/runs/48382825376): 1.226 test Core, compilazione, 8/9 UI. La nona prova si era fermata prima della seduta su Home. Il successivo [collaudo mirato](https://github.com/amurru2006-byte/pivot-ios/actions/runs/48400503126) ha superato quel percorso e 1.227 test Core, incluso il ripristino cifrato sintetico di una seduta sospesa, una retroattiva e una chiusa senza completarla; password errata rifiutata. Nessun cambio al codice dell’app fra queste prove.
 
+- [Collaudo cumulativo del 9 dicembre](https://github.com/amurru2006-byte/pivot-ios/actions/runs/48411918197): 1.227 Core, compilazione, 8/9 UI. Anche la chiusura senza perdita è passata. Il test campi adattivi ha attivato il corpo libero, ma dopo il tocco l’interruttore dell’isometria risultava ancora spento; lo screenshot lo mostra visibile. Non è confermata la causa. Si ripete quel percorso con il tocco esplicito sul controllo e l’attesa del valore, senza modifiche al codice applicativo.
+
 ### Verifiche ancora aperte
 
-1. Eseguire i nove percorsi nello stesso collaudo finale dopo il controllo di ingresso alla scheda Palestra.
+1. Chiudere la verifica mirata dei campi adattivi. Il risultato cumulativo resta 8/9 e va riportato separatamente.
 2. Su iPhone, usando una build privata solo se autorizzata: aprire una seduta sintetica, registrare una serie, bloccare e riaprire lo schermo. Controllare Live Activity e Dynamic Island, avanzamento prima della scadenza nominale, stop del suono senza alterare la misurazione, sospensione e chiusura senza allarmi residui.
 3. Nella stessa build, separatamente e con soli dati sintetici, esportare un backup cifrato. Verificare che una password errata non sostituisca i dati, poi ripristinare con quella corretta e riaprire l’app. Controllare carichi, reps, sessione sospesa e retroattiva, note, prescrizione originale e assenza di timer inventati. Il test Core prova il formato, non l’intera interazione con Files e Keychain.
 4. Le indicazioni esplicite di recupero interno possono comparire come note di componente; non sono convertite in un countdown interno automatico. I recuperi nominali di riga non avviano un timer prima della conferma del round.

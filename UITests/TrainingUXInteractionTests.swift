@@ -541,13 +541,17 @@ final class TrainingUXInteractionTests: XCTestCase {
         func enable(_ label: String) {
             let outer = app.switches[label].firstMatch
             scrollControlIntoView(outer, in: app)
-            let inner = outer.switches.firstMatch
-            if inner.exists { tap(inner, in: app) }
-            else {
-                XCTAssertTrue(outer.isHittable)
-                outer.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5)).tap()
+            XCTAssertTrue(outer.isHittable)
+            XCTAssertEqual(outer.value as? String, "0")
+            let isOn = NSPredicate(format: "value == %@", "1")
+            // Target the visible switch thumb, not the accessibility row or label.
+            let thumb = outer.coordinate(withNormalizedOffset: CGVector(dx: 0.87, dy: 0.5))
+            thumb.tap()
+            if XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: isOn, object: outer)], timeout: 4) != .completed,
+               outer.value as? String == "0" {
+                thumb.tap()
             }
-            XCTAssertEqual(outer.value as? String, "1")
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: isOn, object: outer)], timeout: 6), .completed, label)
         }
 
         enable("Solo corpo libero")
