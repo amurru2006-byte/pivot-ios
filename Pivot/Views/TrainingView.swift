@@ -536,6 +536,7 @@ struct TrainingSessionView: View {
     @State private var skipReason = ""
     @State private var controlsFocusID: UUID?
     @State private var finishing = false
+    @State private var confirmingAbandonment = false
     @State private var persisted = false
     @State private var removed = false
     @State private var reportingConcern: TrainingConcernEditorTarget?
@@ -673,6 +674,10 @@ struct TrainingSessionView: View {
                 }
                 Button("Annulla", role: .cancel) { skippingExercise = nil }
             } message: { Text("Le serie già svolte restano registrate. Puoi riprendere l'esercizio quando vuoi.") }
+            .alert("Chiudere l’allenamento senza completarlo?", isPresented: $confirmingAbandonment) {
+                Button("Chiudi e conserva le serie", role: .destructive) { Task { await abandonWorkout() } }
+                Button("Continua allenamento", role: .cancel) {}
+            } message: { Text("Le serie registrate restano nello storico. La seduta non verrà usata per stimare i tempi.") }
             .task(id: focusSetID) {
                 if let focusSetID {
                     try? await Task.sleep(nanoseconds: 200_000_000)
@@ -703,12 +708,16 @@ struct TrainingSessionView: View {
             if hasStarted {
                 ClockField(title: "Inizio", value: Binding(get: { session.start }, set: { if let date = $0 { session.start = date } }), fallback: session.start)
                 ClockField(title: "Fine", value: $session.end, fallback: Date())
+                    .disabled(session.wasAbandoned == true)
                 SavedTrainingDurationView(session: session)
                 if session.interruptions?.isEmpty == false, let effective = TrainingSessionSuspension.effectiveSeconds(session), effective < Double(Int.max) {
                     Text("Tempo effettivo, escluse le interruzioni: " + TrainingEffortTiming.clock(Int(effective)))
                         .font(.caption).accessibilityIdentifier("workout-effective-duration")
                 }
-                if let recorded = session.retroactiveRecordedAt {
+                if session.wasAbandoned == true {
+                    Text("Allenamento non completato · serie conservate")
+                        .font(.caption).accessibilityIdentifier("workout-abandoned-label")
+                } else if let recorded = session.retroactiveRecordedAt {
                     Text("Inserito il \(PivotDate.shortDate(recorded)) · escluso dalle stime dei tempi")
                         .font(.caption).accessibilityIdentifier("retroactive-workout-history-label")
                 } else if session.end != nil {
@@ -723,7 +732,7 @@ struct TrainingSessionView: View {
                 } else {
                     Text("Hai già un allenamento aperto").font(.headline)
                         .accessibilityIdentifier("open-workout-conflict")
-                    Text("Aprilo per riprenderlo o terminarlo prima di iniziare. Le serie già salvate restano nello storico.")
+                    Text("Aprilo per riprenderlo, terminarlo o chiuderlo senza completarlo. Le serie già salvate restano nello storico.")
                         .font(.caption).foregroundStyle(PivotTheme.muted)
                     ForEach(openWorkoutConflicts) { open in
                         NavigationLink(value: WorkoutRoute.session(.init(id: open.id, setID: nil))) {
@@ -746,6 +755,9 @@ struct TrainingSessionView: View {
                 Button("Termina e salva allenamento") { Task { await finishAndExport() } }
                     .buttonStyle(PivotPrimaryButton()).disabled(store.locked || finishing)
                     .accessibilityIdentifier("finish-workout-top")
+                Button("Chiudi senza completare") { confirmingAbandonment = true }
+                    .buttonStyle(PivotSecondaryButton()).disabled(store.locked || store.isRestoring || finishing)
+                    .accessibilityIdentifier("abandon-workout")
                 Text("Il recupero resta visibile in basso. I controlli di blocco schermo partono all’avvio, se Attività live è abilitata su iPhone.")
                     .font(.caption).foregroundStyle(PivotTheme.muted)
                 Button("Ripristina controlli sulla schermata di blocco") {
@@ -1596,6 +1608,31 @@ struct TrainingSessionView: View {
         }
         return ok
     }
+    @MainActor private func abandonWorkout() async {
+        guard hasStarted, !store.locked, !store.isRestoring, !finishing, !removed else { return }
+        guard let latest = store.data.training?.sessions.first(where: { $0.id == session.id }),
+              latest.end == nil, latest.updatedAt <= session.updatedAt else {
+            message = "L’allenamento è cambiato. Riaprilo prima di chiuderlo."
+            return
+        }
+        let closed: TrainingSession
+        do { closed = try TrainingFinalization.abandoned(session) }
+        catch { message = error.localizedDescription; return }
+        finishing = true
+        defer { finishing = false }
+        guard store.saveTraining(closed, tips: tips, event: nil, historicalEdit: true) else {
+            message = store.error ?? "L’allenamento non è stato chiuso."
+            return
+        }
+        session = closed
+        controlsFocusID = nil
+        WorkoutRuntime.focusedSet[closed.id] = nil
+        await WorkoutRuntime.update(closed)
+        message = await store.flushWorkoutChanges()
+            ? "Allenamento chiuso. Le serie registrate sono nello storico."
+            : "Chiusura non confermata su disco. Tieni Pivot aperto e riprova a salvare."
+    }
+
     private func finishAndExport() async {
         guard hasStarted, !store.locked, !finishing else { return }
         let completed: TrainingSession
@@ -1624,7 +1661,7 @@ struct TrainingSessionView: View {
         }
     }
     private func syncCompletedWorkout() async -> String? {
-        guard session.end != nil, let eventID = session.calendarEventID ?? event?.id,
+        guard session.end != nil, session.wasAbandoned != true, let eventID = session.calendarEventID ?? event?.id,
               let record = store.data.records[eventID] else { return nil }
         // The snapshot is replaced only after a successful EventKit write. It
         // therefore also prevents a second Save tap from rewriting stale times.

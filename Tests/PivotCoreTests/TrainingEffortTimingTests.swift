@@ -337,6 +337,29 @@ final class TrainingEffortTimingTests: XCTestCase {
         XCTAssertEqual(ordered.components.map(\.performedSide), [.right, .left, .left, .right])
     }
 
+    func testAbandonmentPreservesPerformanceClosesPauseAndDoesNotInventRecovery() throws {
+        var value = session()
+        XCTAssertEqual(TrainingCompletion.toggle(in: &value, exerciseIndex: 0, setIndex: 0, now: now), .performed)
+        XCTAssertNotNil(value.rest)
+        let active = try TrainingFinalization.abandoned(value, now: now.addingTimeInterval(10))
+        XCTAssertEqual(active.exercises, value.exercises)
+        XCTAssertNil(active.rest)
+        XCTAssertNil(active.effortWindow)
+        XCTAssertTrue(TrainingSessionSuspension.suspend(&value, now: now.addingTimeInterval(15)))
+        let end = now.addingTimeInterval(60)
+        let closed = try TrainingFinalization.abandoned(value, now: end)
+        XCTAssertEqual(closed.id, value.id)
+        XCTAssertEqual(closed.end, end)
+        XCTAssertEqual(closed.interruptions?.last?.endedAt, end)
+        XCTAssertEqual(closed.exercises, value.exercises)
+        XCTAssertEqual(closed.durationExcluded, true)
+        XCTAssertEqual(closed.wasAbandoned, true)
+        XCTAssertTrue(TrainingLibrary(sessions: [closed]).openSessions(excluding: UUID()).isEmpty)
+        let bytes = try JSONEncoder().encode(closed)
+        XCTAssertEqual(try JSONDecoder().decode(TrainingSession.self, from: bytes), closed)
+        XCTAssertThrowsError(try TrainingFinalization.abandoned(closed, now: end))
+    }
+
     func testRecoveryChangesPreserveOriginalScheduleAndExcludeOnlyAfterRealEvents() throws {
         var value = session()
         XCTAssertEqual(TrainingCompletion.toggle(in: &value, exerciseIndex: 0, setIndex: 0, now: now), .performed)

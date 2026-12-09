@@ -7,6 +7,22 @@ enum TrainingFinalization {
         case invalidTiming
         var errorDescription: String? { "La fine deve essere successiva all’inizio. Controlla gli orari prima di terminare." }
     }
+    /// Close an unfinished workout without changing performed sets or learning from a partial session.
+    static func abandoned(_ session: TrainingSession, now: Date = Date()) throws -> TrainingSession {
+        guard session.end == nil, now.timeIntervalSince1970.isFinite, now >= session.start,
+              TrainingSessionSuspension.isValid(session) else { throw FinalizationError.invalidTiming }
+        var result = session
+        if result.isSuspended && !TrainingSessionSuspension.closeOpen(&result, at: now) { throw FinalizationError.invalidTiming }
+        TrainingCompletion.finishRest(in: &result, now: now, captureObservation: false)
+        result.effortWindow = nil
+        result.end = now
+        result.updatedAt = now
+        result.wasAbandoned = true
+        result.durationExcluded = true
+        guard TrainingSessionSuspension.isValid(result) else { throw FinalizationError.invalidTiming }
+        return result
+    }
+
     static func completed(_ session: TrainingSession, now: Date = Date()) throws -> TrainingSession {
         let end = session.end ?? now
         guard session.start.timeIntervalSince1970.isFinite, end.timeIntervalSince1970.isFinite,

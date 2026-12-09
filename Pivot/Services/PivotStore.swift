@@ -864,8 +864,9 @@ final class PivotStore: ObservableObject {
         catch { self.error = "Controlla carichi e ripetizioni prima di salvare. I dati precedenti sono conservati."; return false }
         return change { data in
             data.training = library
+            // An abandoned workout keeps its link for reference, but must not update event timing.
             // A history opened from another event must never inherit that event.
-            if let eventID = session.calendarEventID,
+            if session.wasAbandoned != true, let eventID = session.calendarEventID,
                let event = data.records[eventID]?.snapshot ?? (event?.id == eventID ? event : nil) {
                 let existing = data.records[event.id]
                 let record = existing ?? EventRecord(id: event.id, snapshot: event)
