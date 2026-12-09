@@ -252,6 +252,74 @@ final class TrainingUXInteractionTests: XCTestCase {
         XCTAssertEqual(reps.value as? String, "6")
     }
 
+
+    func testClosingUnfinishedWorkoutKeepsResultsAndAllowsNewSession() {
+        let app = startGym(layout: true)
+        openImport(in: app); saveImport(in: app); activate(in: app)
+        let day = app.buttons["workout-day-test-a"]
+        tap(day, in: app)
+        tap(app.buttons["Inizia allenamento"], in: app)
+        let kg = app.textFields["weight-test-exercise-0"]
+        let reps = app.textFields["reps-test-exercise-0"]
+        let keyboard = app.keyboards.firstMatch
+        for (field, value) in [(kg, "20"), (reps, "6")] {
+            tap(field, in: app)
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 12))
+            app.typeText(value)
+            let fine = app.buttons["pivot-keyboard-done"]
+            XCTAssertTrue(fine.waitForExistence(timeout: 8))
+            fine.tap()
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8))
+        }
+        let done = app.buttons["set-done-test-exercise-0"]
+        tap(done, in: app)
+        let permission = app.alerts.firstMatch
+        if permission.waitForExistence(timeout: 2) {
+            for title in ["Allow", "Consenti"] where permission.buttons[title].exists {
+                permission.buttons[title].tap()
+                break
+            }
+        }
+        let collapse = app.buttons["workout-rest-collapse"]
+        XCTAssertTrue(collapse.waitForExistence(timeout: 10))
+        if collapse.isHittable { collapse.tap() }
+        let close = app.buttons["abandon-workout"]
+        tap(close, in: app)
+        let keepWorking = app.alerts.buttons["Continua allenamento"]
+        XCTAssertTrue(keepWorking.waitForExistence(timeout: 8))
+        keepWorking.tap()
+        XCTAssertTrue(close.exists)
+        tap(close, in: app)
+        let confirm = app.alerts.buttons["Chiudi e conserva le serie"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["workout-abandoned-label"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.descendants(matching: .any)["workout-recovery-bar"].firstMatch.waitForNonExistence(timeout: 8))
+        screenshot("palestra-closed-unfinished", app: app)
+
+        tap(app.buttons["workout-day-history"], in: app)
+        let stored = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "history-open-")).firstMatch
+        XCTAssertTrue(stored.waitForExistence(timeout: 10))
+        tap(stored, in: app)
+        XCTAssertTrue(app.staticTexts["workout-abandoned-label"].waitForExistence(timeout: 10))
+        scrollControlIntoView(kg, in: app)
+        XCTAssertEqual(kg.value as? String, "20")
+        scrollControlIntoView(reps, in: app)
+        XCTAssertEqual(reps.value as? String, "6")
+        for _ in 0..<4 {
+            if day.exists { break }
+            let back = app.navigationBars.firstMatch.buttons.firstMatch
+            XCTAssertTrue(back.waitForExistence(timeout: 8))
+            back.tap()
+        }
+        XCTAssertTrue(day.waitForExistence(timeout: 10))
+        tap(day, in: app)
+        XCTAssertFalse(app.staticTexts["open-workout-conflict"].exists)
+        tap(app.buttons["Inizia allenamento"], in: app)
+        XCTAssertTrue(app.buttons["workout-suspension-toggle"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.staticTexts["workout-abandoned-label"].exists)
+    }
+
     private func assertDock(fine: XCUIElement, timer: XCUIElement, keyboard: XCUIElement,
                             file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(fine.isHittable, file: file, line: line)
