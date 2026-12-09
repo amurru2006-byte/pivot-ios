@@ -8,4 +8,15 @@ Base congelata: `134f907b505831df5585422d9d51ada99af53c15`, collaudo #13. Nessun
 4. **Timer e apprendimento.** Riutilizzare TrainingCompletion, TrainingRecovery, TrainingEffortTiming e Runtime/Live Activity. Distinguere modifica esplicita, reset, pausa del timer, ritardo e stop del suono; l'anticipo non sposta la scadenza nominale. Separare transizioni e round, conservare timestamp e misure escluse, apprendere da campioni comparabili con stima robusta e confidenza dichiarata.
 5. **Collaudo.** Compatibilità e round-trip di storico/backup, test Core e UI su sessione aperta, riavvio, ritardi, interruzioni, registrazione retroattiva, campi per lato e durata, sequenze da prescrizione, tastiera e timer. Verificare su iPhone reale gli aspetti di notifiche/Dynamic Island che il simulatore non copre. Nessun dato di sessione inviato fuori dal dispositivo.
 
+## Stato verificato al 9 dicembre 2026
+
+- [29 test Core e build iPhone senza firma](https://github.com/amurru2006-byte/pivot-ios/actions/runs/48304164462), inclusi campioni temporali, sospensione, recupero, RIR, round e registrazioni retroattive.
+- [Tastiera, scadenza nominale, ritardo e sospensione](https://github.com/amurru2006-byte/pivot-ios/actions/runs/48249919285): due percorsi iPhone simulato superati.
+- [Chiusura della seduta senza perdere serie](https://github.com/amurru2006-byte/pivot-ios/actions/runs/48268092004): carico e reps riaperti dallo storico; timer chiuso e nuovo allenamento avviato.
+- [Registrazione retroattiva di una seduta](https://github.com/amurru2006-byte/pivot-ios/actions/runs/48309458910): Fine, salvataggio, storico, assenza di timer. La fixture precompila date sintetiche; non è un test del selettore date né dell’aggiunta retroattiva di una sola serie dall’interfaccia.
+- [Heavy + Slow Drop](https://github.com/amurru2006-byte/pivot-ios/actions/runs/48315234815): quattro componenti registrate con una conferma, recupero solo alla fine. Non vengono inferite pause interne da recuperi nominali presenti nelle singole componenti.
+- [Campi adattivi e RIR](https://github.com/amurru2006-byte/pivot-ios/actions/runs/48320843636): corpo libero, isometria con/senza zavorra e registrazione senza RIR effettivo.
+
+Ancora da verificare: conflitto tra giorni differenti, aggiunta retroattiva di una singola serie in UI, collaudo cumulativo, Live Activity/AlarmKit/Dynamic Island su dispositivo fisico e prova end-to-end di backup cifrato. Nessun pacchetto da installare; questi risultati non autorizzano merge o distribuzione.
+
 Previsioni/calendario, Coach, sonno e PDF restano nei blocchi successivi. Non aggiungere servizi o dipendenze in rete.

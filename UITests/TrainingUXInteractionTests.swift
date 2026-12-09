@@ -555,6 +555,58 @@ final class TrainingUXInteractionTests: XCTestCase {
         screenshot("palestra-rir-target-actual-effort-optional", app: app)
     }
 
+
+    func testSecondDayDoesNotStartBeforeClosingTheExistingSession() {
+        let app = startGym(extraArguments: ["--training-program-test"])
+        tap(app.buttons["program-v2-fixture"], in: app)
+        let review = app.navigationBars["Conferma identità V2"]
+        XCTAssertTrue(review.waitForExistence(timeout: 20))
+        tap(app.buttons["Conferma e importa programma V2"], in: app)
+        tap(app.buttons["Usa questo programma"], in: app)
+        let activation = app.alerts.buttons["Conferma attivazione"]
+        XCTAssertTrue(activation.waitForExistence(timeout: 8))
+        activation.tap()
+        XCTAssertTrue(review.waitForNonExistence(timeout: 15))
+
+        let first = app.buttons["workout-day-fixture-w1d1"]
+        let second = app.buttons["workout-day-fixture-w1d2"]
+        let start = app.buttons["Inizia allenamento"]
+        let suspend = app.buttons["workout-suspension-toggle"]
+        let conflict = app.staticTexts["open-workout-conflict"]
+        func goBack() {
+            let back = app.navigationBars["Allenamento"].buttons.firstMatch
+            XCTAssertTrue(back.waitForExistence(timeout: 8))
+            back.tap()
+        }
+        tap(first, in: app)
+        tap(start, in: app)
+        XCTAssertTrue(suspend.waitForExistence(timeout: 12))
+        tap(suspend, in: app)
+        XCTAssertTrue(app.staticTexts["Allenamento sospeso"].waitForExistence(timeout: 8))
+        goBack()
+        tap(second, in: app)
+        XCTAssertTrue(conflict.waitForExistence(timeout: 10))
+        XCTAssertFalse(start.exists)
+        let existing = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "open-existing-workout-")).firstMatch
+        XCTAssertTrue(existing.waitForExistence(timeout: 8))
+        screenshot("palestra-other-day-conflict", app: app)
+        tap(existing, in: app)
+        XCTAssertTrue(app.staticTexts["Allenamento sospeso"].waitForExistence(timeout: 10))
+        tap(suspend, in: app)
+        XCTAssertTrue(app.staticTexts["Allenamento in corso"].waitForExistence(timeout: 8))
+        tap(app.buttons["abandon-workout"], in: app)
+        let close = app.alerts.buttons["Chiudi e conserva le serie"]
+        XCTAssertTrue(close.waitForExistence(timeout: 8))
+        close.tap()
+        XCTAssertTrue(app.staticTexts["workout-abandoned-label"].waitForExistence(timeout: 12))
+        goBack()
+        XCTAssertTrue(start.waitForExistence(timeout: 12))
+        XCTAssertFalse(conflict.exists)
+        tap(start, in: app)
+        XCTAssertTrue(suspend.waitForExistence(timeout: 12))
+        XCTAssertFalse(app.staticTexts["workout-abandoned-label"].exists)
+    }
+
     private func assertDock(fine: XCUIElement, timer: XCUIElement, keyboard: XCUIElement,
                             file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(fine.isHittable, file: file, line: line)
