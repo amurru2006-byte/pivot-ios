@@ -365,8 +365,11 @@ final class TrainingUXInteractionTests: XCTestCase {
             tapForm(field)
             XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
             app.typeText(value)
-            let done = app.buttons["Fine"].firstMatch
-            if done.exists && done.isHittable { done.tap() }
+            let done = app.buttons["retroactive-keyboard-done"]
+            XCTAssertTrue(done.waitForExistence(timeout: 10))
+            XCTAssertTrue(done.isHittable)
+            done.tap()
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 10))
         }
         let save = app.buttons["save-retroactive-workout"]
         tapForm(save)
