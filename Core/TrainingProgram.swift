@@ -64,6 +64,8 @@ struct TrainingSetPrescription: Codable, Equatable, Identifiable {
     var targetPercentOfTrainingMax: Double? = nil
     var trainingMaxKey: String? = nil
     var targetRPE: Double? = nil
+    // Only an explicitly declared repetitions-based scale can become RIR.
+    var rpeScale: TrainingRPEScale? = nil
     var targetRIR: Double? = nil
     var targetRPEMax: Double? = nil
     var targetRIRMax: Double? = nil

@@ -852,8 +852,14 @@ struct TrainingSessionView: View {
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(PivotTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
             }
-            if (exercise.prescribedSets ?? []).contains(where: { $0.targetRIR != nil || $0.targetRPE != nil }) {
-                DisclosureGroup("RIR e RPE · significato") { Text(TrainingRecovery.rirHelp); Text(TrainingRecovery.rpeHelp) }.font(.caption)
+            let intensity = log.sets.compactMap { set in
+                set.prescription.flatMap { TrainingIntensityPresentation.target($0, exercise: exercise) }
+            }
+            if intensity.contains(where: { $0.unit == .rir }) {
+                Text(TrainingRecovery.rirHelp).font(.caption).foregroundStyle(PivotTheme.muted)
+            }
+            if intensity.contains(where: { $0.unit == .rpe }) {
+                Text("RPE = sforzo percepito sulla scala indicata dalla scheda.").font(.caption).foregroundStyle(PivotTheme.muted)
             }
             if canEnterSeries, !comparable.isEmpty {
                 let prior = log.sets.compactMap { comparable[$0.id] }
@@ -1021,10 +1027,17 @@ struct TrainingSessionView: View {
                 .accessibilityIdentifier("delete-set-\(exercise.id)-\(setIndex)")
             }
             VStack(alignment: .leading, spacing: 5) {
-                if let target {
-                    Text("Obiettivo · \(target.label)")
+                if target != nil, let label = TrainingIntensityPresentation.workoutTarget(set, exercise: exercise) {
+                    Text("Previsto · \(label)")
                         .font(.caption).foregroundStyle(PivotTheme.muted)
                         .accessibilityIdentifier("set-target-\(exercise.id)-\(setIndex)")
+                }
+                if let prescribedTempo = set.prescription?.tempo, prescribedTempo != exercise.tempo {
+                    Text("Tempo della serie · " + prescribedTempo.label)
+                        .font(.caption).foregroundStyle(PivotTheme.muted)
+                }
+                if let instruction = set.prescription?.note, !instruction.isEmpty {
+                    Text(instruction).font(.caption).foregroundStyle(PivotTheme.muted)
                 }
                 if set.prescription != nil && (set.prescription?.attemptRole != nil || (exercise.separateSides == true && !exercise.usesDuration)) {
                     TrainingProgramSetEntry(set: $session.exercises[exerciseIndex].sets[setIndex], exercise: exercise, showsEffort: false)

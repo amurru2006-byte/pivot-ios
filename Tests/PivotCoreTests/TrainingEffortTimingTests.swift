@@ -246,4 +246,23 @@ final class TrainingEffortTimingTests: XCTestCase {
         XCTAssertFalse(TrainingRetroactiveRecording.completeMissingSet(in: &value, exerciseIndex: 0, setIndex: 1, recordedAt: recorded))
     }
 
+    func testIntensityConvertsOnlyExplicitRepScaleAndKeepsRangesInOrder() {
+        let lift = session().exercises[0].exercise
+        var p = TrainingSetPrescription(targetReps: 8, targetRPE: 7, targetRPEMax: 8)
+        XCTAssertEqual(TrainingIntensityPresentation.target(p, exercise: lift), .init(unit: .rpe, lower: 7, upper: 8))
+        p.rpeScale = .repetitionsInReserve
+        XCTAssertEqual(TrainingIntensityPresentation.target(p, exercise: lift), .init(unit: .rir, lower: 2, upper: 3))
+        XCTAssertEqual(p.targetRPE, 7)
+        p.targetRPEMax = nil
+        XCTAssertEqual(TrainingIntensityPresentation.target(p, exercise: lift), .init(unit: .rir, lower: 3, upper: nil))
+        var timed = lift
+        timed.isometric = true
+        p.targetReps = nil
+        p.targetDurationSeconds = 45
+        XCTAssertEqual(TrainingIntensityPresentation.target(p, exercise: timed), .init(unit: .rpe, lower: 7, upper: nil))
+        var mobility = lift
+        mobility.activityRole = .mobility
+        XCTAssertNil(TrainingIntensityPresentation.target(p, exercise: mobility))
+    }
+
 }
