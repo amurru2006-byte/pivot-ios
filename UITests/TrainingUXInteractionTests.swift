@@ -303,7 +303,9 @@ final class TrainingUXInteractionTests: XCTestCase {
         tap(stored, in: app)
         XCTAssertTrue(app.staticTexts["workout-abandoned-label"].waitForExistence(timeout: 10))
         scrollControlIntoView(kg, in: app)
-        XCTAssertEqual(kg.value as? String, "20")
+        // The reopened history formats saved loads as "20,0" in Italian.
+        let savedWeight = (kg.value as? String)?.replacingOccurrences(of: ",", with: ".")
+        XCTAssertEqual(savedWeight.flatMap { Double($0) }, 20)
         scrollControlIntoView(reps, in: app)
         XCTAssertEqual(reps.value as? String, "6")
         for _ in 0..<4 {
