@@ -411,6 +411,7 @@ private struct RetroactiveWorkoutEditor: View {
     @State private var from: Date
     @State private var to: Date
     @State private var selected = Set<UUID>()
+    @State private var keyboardVisible = false
     @State private var saving = false
     @State private var saved = false
     @State private var error: String?
@@ -474,6 +475,23 @@ private struct RetroactiveWorkoutEditor: View {
             }
         }
         .navigationTitle(draft.dayName)
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            if keyboardVisible && !saved {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Fine") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                    .accessibilityIdentifier("retroactive-keyboard-done")
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { event in
+            keyboardVisible = WorkoutKeyboardDock<EmptyView>.keyboardIsDocked(event)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardVisible = false
+        }
         .interactiveDismissDisabled(saving)
     }
 
