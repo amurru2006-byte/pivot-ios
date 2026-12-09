@@ -162,6 +162,17 @@ final class TrainingUXInteractionTests: XCTestCase {
         }
         XCTAssertTrue(app.staticTexts["workout-rest-countdown"].waitForExistence(timeout: 8))
         screenshot("palestra-timer-running-keyboard-closed", app: app)
+        // Keep enough time for simulator accessibility events before ending the
+        // live countdown. The model tests cover the original deadline and edits.
+        let extendRecovery = app.buttons["+30 s"]
+        XCTAssertTrue(extendRecovery.waitForExistence(timeout: 8))
+        extendRecovery.tap()
+        let next = app.buttons["workout-next-set"]
+        XCTAssertTrue(next.isHittable)
+        next.tap()
+        XCTAssertTrue(app.staticTexts["workout-nominal-countdown"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["workout-effort-delay"].exists)
+        screenshot("palestra-early-ready-nominal-clock", app: app)
     }
 
 

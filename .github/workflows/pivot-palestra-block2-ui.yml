@@ -10,10 +10,12 @@ permissions:
 jobs:
   workout-ui:
     runs-on: macos-15-intel
-    timeout-minutes: 85
+    timeout-minutes: 105
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-      UI_CASE: TrainingUXInteractionTests/testLateSetAndSuspendedWorkoutKeepTheRecordedPerformance
+      UI_CASES: >-
+        TrainingUXInteractionTests/testKeyboardTimerOrderAndTransparentAreaPassesThrough
+        TrainingUXInteractionTests/testLateSetAndSuspendedWorkoutKeepTheRecordedPerformance
     defaults:
       run:
         shell: bash
@@ -37,12 +39,15 @@ jobs:
             "CODE_SIGN_ENTITLEMENTS=$PWD/Scripts/simulator-keychain.entitlements" build-for-testing
           find build/Block2Simulator/Build/Products -maxdepth 1 -name '*.xctestrun' -type f > build/block2-ui/xctestrun.txt
           test "$(wc -l < build/block2-ui/xctestrun.txt)" -eq 1
-      - name: Exercise late confirmation and pause in the app
+      - name: Exercise keyboard, timer, late confirmation and suspension
         run: |
+          IFS=' ' read -r -a cases <<< "$UI_CASES"
+          selectors=()
+          for name in "${cases[@]}"; do selectors+=("-only-testing:PivotUITests/$name"); done
           run_case() {
             xcodebuild test-without-building -xctestrun "$(cat build/block2-ui/xctestrun.txt)" \
               -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
-              -resultBundlePath "build/$1.xcresult" "-only-testing:PivotUITests/$UI_CASE" 2>&1 | tee "$2"
+              -resultBundlePath "build/$1.xcresult" "${selectors[@]}" 2>&1 | tee "$2"
           }
           log=build/block2-ui/ui.log
           if run_case Block2UI "$log"; then
@@ -62,7 +67,8 @@ jobs:
           sys.path.insert(0, "Scripts")
           from ui_release_shards import verify_log
           log = pathlib.Path("build/block2-ui/ui.log").read_text()
-          assert verify_log(log, [os.environ["UI_CASE"]]) == 1
+          expected = os.environ["UI_CASES"].split()
+          assert len(expected) == 2 and verify_log(log, expected) == len(expected)
           assert re.search(r"^\*\* TEST (?:EXECUTE )?SUCCEEDED \*\*$", log, re.M)
           PY
       - name: Export synthetic simulator evidence
