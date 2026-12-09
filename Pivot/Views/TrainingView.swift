@@ -872,7 +872,13 @@ struct TrainingSessionView: View {
             if !hasCompletedSets {
                 DisclosureGroup("Impostazioni esercizio") {
                     Toggle("Isometria · registra secondi", isOn: Binding(get: { session.exercises[index].exercise.usesDuration }, set: { session.exercises[index].exercise.isometric = $0 }))
-undefined, isOn: Binding(get: { session.exercises[index].exercise.separateSides == true }, set: { session.exercises[index].exercise.separateSides = $0 }))
+                    if !session.exercises[index].exercise.usesDuration && exercise.separateSides != true {
+                        Toggle("Solo corpo libero", isOn: Binding(
+                            get: { session.exercises[index].exercise.bodyweightOnly == true },
+                            set: { session.exercises[index].exercise.bodyweightOnly = $0 ? true : nil }))
+                    }
+                    if session.exercises[index].exercise.usesDuration {
+                        Toggle("Durata separata per lato", isOn: Binding(get: { session.exercises[index].exercise.separateSides == true }, set: { session.exercises[index].exercise.separateSides = $0 }))
                         Toggle("Zavorra", isOn: Binding(get: { session.exercises[index].exercise.weightedHold == true }, set: { session.exercises[index].exercise.weightedHold = $0 }))
                     }
                 }
