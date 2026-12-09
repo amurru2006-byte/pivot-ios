@@ -14,7 +14,7 @@ enum TrainingCompletion {
         let result: Outcome
         if set.isResolved {
             set.done = false; set.skipped = nil; set.completedAt = nil
-            set.effortTiming = nil; set.recordedLate = nil; session.effortWindow = nil
+            set.effortTiming = nil; set.recordedLate = nil; set.retroactiveRecordedAt = nil; session.effortWindow = nil
             set.appliedRestSeconds = nil
             if TrainingSequence.members(of: set, in: session.exercises[exerciseIndex]).contains(where: { $0.id == session.rest?.setID }) { session.rest = nil }
             result = .reopened

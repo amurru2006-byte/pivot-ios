@@ -224,4 +224,26 @@ final class TrainingEffortTimingTests: XCTestCase {
             performedTo: now, performedSetIDs: [first], recordedAt: now))
     }
 
+    func testAddingOneMissingHistoricalSetDoesNotAlterExistingTimesOrStartTimer() throws {
+        var value = session()
+        XCTAssertEqual(TrainingCompletion.toggle(in: &value, exerciseIndex: 0, setIndex: 0, now: now), .performed)
+        value = try TrainingFinalization.completed(value, now: now.addingTimeInterval(90))
+        let previous = value.exercises[0].sets[0]
+        let end = value.end
+        let actualWindow = value.effortWindow
+        let recorded = now.addingTimeInterval(3600)
+        XCTAssertTrue(TrainingRetroactiveRecording.completeMissingSet(in: &value, exerciseIndex: 0, setIndex: 1, recordedAt: recorded))
+        let late = value.exercises[0].sets[1]
+        XCTAssertTrue(late.done)
+        XCTAssertEqual(late.retroactiveRecordedAt, recorded)
+        XCTAssertNil(late.completedAt)
+        XCTAssertNil(late.effortTiming)
+        XCTAssertNil(late.actualRestSeconds)
+        XCTAssertNil(value.rest)
+        XCTAssertEqual(value.effortWindow, actualWindow)
+        XCTAssertEqual(value.end, end)
+        XCTAssertEqual(value.exercises[0].sets[0], previous)
+        XCTAssertFalse(TrainingRetroactiveRecording.completeMissingSet(in: &value, exerciseIndex: 0, setIndex: 1, recordedAt: recorded))
+    }
+
 }

@@ -1162,6 +1162,15 @@ struct TrainingSessionView: View {
     }
     private func toggleSetCompletion(exerciseIndex: Int, setIndex: Int, exercise: TrainingExercise, recordedLate: Bool = false) {
         guard !session.isSuspended else { message = "Riprendi l’allenamento prima di registrare una serie."; return }
+        if session.end != nil, !session.exercises[exerciseIndex].sets[setIndex].isResolved {
+            let previous = session
+            guard TrainingRetroactiveRecording.completeMissingSet(in: &session, exerciseIndex: exerciseIndex, setIndex: setIndex) else {
+                message = "Completa i risultati della serie prima di salvarla nello storico."
+                return
+            }
+            if !save() { session = previous }
+            return
+        }
         let outcome = TrainingCompletion.toggle(in: &session, exerciseIndex: exerciseIndex, setIndex: setIndex,
                                                 timingLibrary: store.data.training, recordedLate: recordedLate)
         if outcome == .invalid {
@@ -1255,11 +1264,14 @@ struct TrainingSessionView: View {
                         }
                     }
                 }
-                if set.recordedLate == true || (hasStarted && session.end == nil && !set.isResolved
+                if set.retroactiveRecordedAt != nil || set.recordedLate == true || (hasStarted && session.end == nil && !set.isResolved
                     && !store.locked && !store.isRestoring && session.exercises[exerciseIndex].skipped != true
                     && TrainingRound.containing(set, in: session.exercises[exerciseIndex]) == nil) {
                     Section("Registrazione") {
-                        if set.recordedLate == true {
+                        if let entry = set.retroactiveRecordedAt {
+                            Text("Aggiunta allo storico il \(PivotDate.shortDate(entry)) · senza tempo della serie")
+                                .accessibilityIdentifier("set-retroactive-recorded")
+                        } else if set.recordedLate == true {
                             Text("Registrata in ritardo · esclusa dalle stime dei tempi")
                                 .accessibilityIdentifier("set-late-recorded")
                         } else {

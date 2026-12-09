@@ -153,6 +153,7 @@ struct TrainingSet: Codable, Identifiable, Equatable {
     var appliedRestSeconds: Int? = nil
     var effortTiming: TrainingEffortSample? = nil
     var recordedLate: Bool? = nil
+    var retroactiveRecordedAt: Date? = nil
     var completedAt: Date? = nil
     // nil identifies backups and sessions created before 0.7.5. New sets added
     // during a workout are marked so only they can be removed with a swipe.
