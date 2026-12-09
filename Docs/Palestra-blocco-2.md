@@ -19,6 +19,8 @@ Base congelata: `134f907b505831df5585422d9d51ada99af53c15`, collaudo #13. Nessun
 
 - [Conflitto tra giornate](https://github.com/amurru2006-byte/pivot-ios/actions/runs/48345930612): la seconda non parte finché la prima, anche sospesa, non viene chiusa.
 
-Ancora da verificare: aggiunta retroattiva di una singola serie in UI, collaudo cumulativo, Live Activity/AlarmKit/Dynamic Island su dispositivo fisico e prova end-to-end di backup cifrato. Nessun pacchetto da installare; questi risultati non autorizzano merge o distribuzione.
+- [Aggiunta di una serie allo storico](https://github.com/amurru2006-byte/pivot-ios/actions/runs/48352183239): seconda serie nella stessa seduta chiusa, prima serie intatta, nessun timer.
+
+Ancora da verificare: collaudo cumulativo, Live Activity/AlarmKit/Dynamic Island su dispositivo fisico e prova end-to-end di backup cifrato. Nessun pacchetto da installare; questi risultati non autorizzano merge o distribuzione.
 
 Previsioni/calendario, Coach, sonno e PDF restano nei blocchi successivi. Non aggiungere servizi o dipendenze in rete.
