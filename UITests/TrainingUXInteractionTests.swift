@@ -6,10 +6,10 @@ final class TrainingUXInteractionTests: XCTestCase {
         super.tearDown()
     }
 
-    private func startGym(layout: Bool = false) -> XCUIApplication {
+    private func startGym(layout: Bool = false, extraArguments: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["--interaction-test", "--training-test", "--training-ux-test"]
+        app.launchArguments = ["--interaction-test", "--training-test", "--training-ux-test"] + extraArguments
         app.launchEnvironment["PIVOT_QA_TRAINING_ID"] = UUID().uuidString
         if layout { app.launchArguments.append("--training-layout-test") }
         app.launch()
@@ -320,6 +320,67 @@ final class TrainingUXInteractionTests: XCTestCase {
         tap(app.buttons["Inizia allenamento"], in: app)
         XCTAssertTrue(app.buttons["workout-suspension-toggle"].waitForExistence(timeout: 12))
         XCTAssertFalse(app.staticTexts["workout-abandoned-label"].exists)
+    }
+
+
+    func testRetroactiveWorkoutPreservesResultsWithoutStartingATimer() {
+        let app = startGym(extraArguments: ["--retroactive-recording-test"])
+        openImport(in: app); saveImport(in: app); activate(in: app)
+        let timer = app.descendants(matching: .any)["workout-recovery-bar"].firstMatch
+        tap(app.buttons["training-more-actions"], in: app)
+        let entry = app.buttons["retroactive-workout-menu-item"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        entry.tap()
+        let dayPicker = app.buttons["retroactive-day-test-a"]
+        XCTAssertTrue(dayPicker.waitForExistence(timeout: 10))
+        tap(dayPicker, in: app)
+        let select = app.switches["retroactive-set-0-0"]
+        XCTAssertTrue(select.waitForExistence(timeout: 10))
+        XCTAssertFalse(timer.exists)
+        tap(select, in: app)
+        let kg = app.textFields["retroactive-weight-0-0"]
+        let reps = app.textFields["retroactive-reps-0-0"]
+        let keyboard = app.keyboards.firstMatch
+        for (field, value) in [(kg, "20"), (reps, "6")] {
+            tap(field, in: app)
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+            app.typeText(value)
+            let done = app.buttons["Fine"].firstMatch
+            if done.exists && done.isHittable { done.tap() }
+        }
+        let save = app.buttons["save-retroactive-workout"]
+        tap(save, in: app)
+        XCTAssertTrue(app.staticTexts["retroactive-workout-saved"].waitForExistence(timeout: 14))
+        XCTAssertFalse(timer.exists)
+        screenshot("palestra-retroactive-saved", app: app)
+
+        let title = app.navigationBars["Giorno test"]
+        let close = app.buttons["Chiudi"]
+        if !close.exists || !close.isHittable {
+            let back = title.buttons.firstMatch
+            XCTAssertTrue(back.waitForExistence(timeout: 8))
+            back.tap()
+        }
+        XCTAssertTrue(close.waitForExistence(timeout: 8))
+        close.tap()
+        tap(app.buttons["workout-day-test-a"], in: app)
+        XCTAssertTrue(app.buttons["Inizia allenamento"].exists)
+        XCTAssertFalse(app.staticTexts["open-workout-conflict"].exists)
+        tap(app.buttons["workout-day-history"], in: app)
+        let savedRows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "history-open-"))
+        XCTAssertTrue(savedRows.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(savedRows.count, 1)
+        tap(savedRows.firstMatch, in: app)
+        XCTAssertTrue(app.staticTexts["retroactive-workout-history-label"].waitForExistence(timeout: 10))
+        XCTAssertFalse(timer.exists)
+        let savedKg = app.textFields["weight-test-exercise-0"]
+        let savedReps = app.textFields["reps-test-exercise-0"]
+        scrollControlIntoView(savedKg, in: app)
+        let number = (savedKg.value as? String)?.replacingOccurrences(of: ",", with: ".")
+        XCTAssertEqual(number.flatMap { Double($0) }, 20)
+        scrollControlIntoView(savedReps, in: app)
+        XCTAssertEqual(savedReps.value as? String, "6")
+        screenshot("palestra-retroactive-history", app: app)
     }
 
     private func assertDock(fine: XCUIElement, timer: XCUIElement, keyboard: XCUIElement,
