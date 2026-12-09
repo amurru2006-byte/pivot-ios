@@ -209,10 +209,20 @@ final class TrainingUXInteractionTests: XCTestCase {
             }
         }
         XCTAssertTrue(app.navigationBars["Serie 1"].waitForNonExistence(timeout: 10))
+        // The expanded recovery bar covers the suspension button at the
+        // topmost scroll position on a compact simulator. Use its real
+        // collapse control before returning to the workout header.
+        let collapse = app.buttons["workout-rest-collapse"]
+        XCTAssertTrue(collapse.waitForExistence(timeout: 10))
+        collapse.tap()
+        XCTAssertTrue(app.buttons["workout-rest-expand"].waitForExistence(timeout: 8))
         let suspension = app.buttons["workout-suspension-toggle"]
+        let scroll = app.scrollViews.firstMatch
         for _ in 0..<5 {
             if suspension.isHittable { break }
-            app.swipeDown()
+            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.30))
+            let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.62))
+            start.press(forDuration: 0.06, thenDragTo: end)
         }
         XCTAssertTrue(suspension.isHittable); suspension.tap()
         XCTAssertTrue(app.staticTexts["Allenamento sospeso"].waitForExistence(timeout: 8))
