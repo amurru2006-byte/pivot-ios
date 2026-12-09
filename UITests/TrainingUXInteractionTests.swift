@@ -406,6 +406,69 @@ final class TrainingUXInteractionTests: XCTestCase {
         screenshot("palestra-retroactive-history", app: app)
     }
 
+
+    func testHeavySlowDropHasOneConfirmationAndStartsRecoveryAfterTheRound() {
+        let app = startGym(extraArguments: ["--training-program-test", "--structured-program-test"])
+        tap(app.buttons["structured-program-fixture"], in: app)
+        XCTAssertTrue(app.staticTexts["Strutturato pronto"].waitForExistence(timeout: 12))
+        tap(app.buttons["workout-day-structured-w1-day"], in: app)
+        tap(app.buttons["Inizia allenamento"], in: app)
+
+        let complete = app.buttons["round-done-round-row-1"]
+        let countdown = app.staticTexts["workout-rest-countdown"]
+        let keyboard = app.keyboards.firstMatch
+        let fine = app.buttons["pivot-keyboard-done"]
+        let sides = ["right", "left", "left", "right"]
+        let orderedReps = sides.enumerated().map { index, side in
+            app.textFields["side-reps-00000000-0000-0000-0000-000000000\(110 + index)-\(side)"]
+        }
+        let orderedLoads = sides.enumerated().map { index, side in
+            app.textFields["side-load-00000000-0000-0000-0000-000000000\(110 + index)-\(side)"]
+        }
+        scrollControlIntoView(orderedReps[0], in: app)
+        XCTAssertTrue(app.staticTexts["HEAVY"].exists)
+        XCTAssertTrue(app.staticTexts["SLOW DROP"].exists)
+        XCTAssertFalse(app.staticTexts["RPE effettivo"].exists)
+        XCTAssertFalse(app.staticTexts["oppure RIR"].exists)
+        XCTAssertFalse(countdown.exists)
+
+        func typeIfNeeded(_ field: XCUIElement, value: String) {
+            scrollControlIntoView(field, in: app)
+            let previous = field.value as? String ?? ""
+            let numeric = previous.replacingOccurrences(of: ",", with: ".")
+            if Double(numeric) == Double(value) { return }
+            XCTAssertTrue(field.isHittable)
+            field.tap()
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 12))
+            if Double(numeric) != nil {
+                app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count))
+            }
+            app.typeText(value)
+            XCTAssertTrue(fine.waitForExistence(timeout: 8))
+            fine.tap()
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8))
+        }
+
+        for index in sides.indices {
+            typeIfNeeded(orderedLoads[index], value: index < 2 ? "36" : "20")
+            typeIfNeeded(orderedReps[index], value: index < 2 ? "10" : "12")
+            XCTAssertFalse(countdown.exists)
+            XCTAssertFalse(app.buttons["set-done-round-row-\(index)"].exists)
+        }
+        XCTAssertEqual(app.buttons.matching(identifier: "round-done-round-row-1").count, 1)
+        tap(complete, in: app)
+        let permission = app.alerts.firstMatch
+        if permission.waitForExistence(timeout: 2) {
+            for title in ["Allow", "Consenti"] where permission.buttons[title].exists {
+                permission.buttons[title].tap()
+                break
+            }
+        }
+        XCTAssertTrue(countdown.waitForExistence(timeout: 10))
+        XCTAssertEqual(complete.label, "Riapri round")
+        screenshot("palestra-round-recovery", app: app)
+    }
+
     private func assertDock(fine: XCUIElement, timer: XCUIElement, keyboard: XCUIElement,
                             file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(fine.isHittable, file: file, line: line)
