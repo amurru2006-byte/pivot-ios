@@ -38,14 +38,28 @@ enum TrainingRecovery {
         let base = normal(last, exercise: exercise)
         return members.filter(\.reachesFailure).reduce(base) { max($0, seconds($1, exercise: exercise)) }
     }
-    static func adjust(in session: inout TrainingSession, by seconds: Int, now: Date = Date()) {
-        guard session.end == nil, var rest = session.rest else { return }
+    static func togglePause(in session: inout TrainingSession, now: Date = Date()) {
+        guard session.rest != nil else { return }
+        session.rest?.togglePause(now: now)
+        TrainingEffortTiming.restChanged(in: &session, kind: session.rest?.deadline == nil ? .paused : .resumed, now: now)
+    }
+
+    static func reset(in session: inout TrainingSession, now: Date = Date()) {
+        guard session.rest != nil else { return }
+        session.rest?.resetCountdown(now: now)
+        TrainingEffortTiming.restChanged(in: &session, kind: .reset, now: now)
+    }
+
+    static func adjust(in session: inout TrainingSession, by seconds: Int, now: Date = Date(),
+                       cause: TrainingIntervalMeasurement.RecoveryChange.Kind = .edited) {
+        guard session.end == nil, var rest = session.rest, seconds != 0 else { return }
+        let originalPlanned = rest.plannedSeconds
         let remaining = max(0, min(3600, rest.remaining(at: now) + seconds))
         rest.plannedSeconds = max(0, min(3600, rest.plannedSeconds + seconds))
         if rest.deadline != nil { rest.deadline = now.addingTimeInterval(Double(remaining)) }
         else { rest.remainingWhenPaused = remaining }
         session.rest = rest
-        TrainingEffortTiming.restChanged(in: &session)
+        TrainingEffortTiming.restChanged(in: &session, kind: cause, now: now, explicitDelta: rest.plannedSeconds - originalPlanned)
     }
     static func extendForNewFailure(in session: inout TrainingSession, previous: [TrainingExerciseLog], now: Date = Date()) {
         guard session.end == nil, let rest = session.rest,
@@ -57,7 +71,7 @@ enum TrainingRecovery {
         }
         let wanted = roundSeconds(rows, exercise: log.exercise)
         if newlyMarked, wanted > rest.plannedSeconds {
-            adjust(in: &session, by: wanted - rest.plannedSeconds, now: now)
+            adjust(in: &session, by: wanted - rest.plannedSeconds, now: now, cause: .extendedAfterFailure)
             if let ei = session.exercises.firstIndex(where: { $0.id == rest.exerciseID }),
                let si = session.exercises[ei].sets.firstIndex(where: { $0.id == rest.setID }) {
                 session.exercises[ei].sets[si].appliedRestSeconds = wanted

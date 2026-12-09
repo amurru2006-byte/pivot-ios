@@ -21,9 +21,8 @@ enum WorkoutRuntime {
         if session.isSuspended { status = "Allenamento sospeso: riprendilo in Pivot"; return }
         status = ""
         if ["pause", "reset", "next"].contains(action) {
-            if action == "pause" { session.rest?.togglePause() }
-            if action == "reset" { session.rest?.resetCountdown() }
-            if action == "pause" || action == "reset" { TrainingEffortTiming.restChanged(in: &session) }
+            if action == "pause" { TrainingRecovery.togglePause(in: &session) }
+            if action == "reset" { TrainingRecovery.reset(in: &session) }
             if action == "next" {
                 focusedSet[session.id] = TrainingWorkoutContext.next(in: session, focusedSetID: focusedSet[session.id])?.set.id
                 finishRest(&session)

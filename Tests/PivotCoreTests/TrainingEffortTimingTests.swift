@@ -331,4 +331,25 @@ final class TrainingEffortTimingTests: XCTestCase {
         XCTAssertEqual(ordered.components.map(\.performedSide), [.right, .left, .left, .right])
     }
 
+    func testRecoveryChangesPreserveOriginalScheduleAndExcludeOnlyAfterRealEvents() throws {
+        var value = session()
+        XCTAssertEqual(TrainingCompletion.toggle(in: &value, exerciseIndex: 0, setIndex: 0, now: now), .performed)
+        let original = try XCTUnwrap(value.effortWindow?.readyAt)
+        TrainingRecovery.togglePause(in: &value, now: now.addingTimeInterval(10))
+        TrainingRecovery.togglePause(in: &value, now: now.addingTimeInterval(20))
+        TrainingRecovery.reset(in: &value, now: now.addingTimeInterval(30))
+        XCTAssertEqual(value.effortWindow?.readyAt, original)
+        TrainingRecovery.adjust(in: &value, by: 15, now: now.addingTimeInterval(40))
+        let revised = original.addingTimeInterval(15)
+        XCTAssertEqual(value.effortWindow?.readyAt, revised)
+        XCTAssertEqual(TrainingCompletion.toggle(in: &value, exerciseIndex: 0, setIndex: 1, now: revised.addingTimeInterval(80)), .performed)
+        let interval = try XCTUnwrap(value.exercises[0].sets[1].effortTiming?.interval)
+        XCTAssertEqual(interval.originalScheduledDeadline, original)
+        XCTAssertEqual(interval.scheduledDeadline, revised)
+        XCTAssertEqual(interval.nominalRecovery, 90)
+        XCTAssertEqual(interval.recoveryChanges?.map(\.kind), [.paused, .resumed, .reset, .edited])
+        XCTAssertEqual(interval.exclusions, [.recoveryEdited, .recoveryPaused, .recoveryReset])
+        XCTAssertEqual(interval.learningWeight, 0)
+    }
+
 }

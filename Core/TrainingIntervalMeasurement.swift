@@ -7,6 +7,14 @@ struct TrainingIntervalMeasurement: Codable, Equatable {
         case retrospective, lateLog, sessionInterruption, recoveryEdited, recoveryPaused, recoveryReset, recoveryChanged, transition, incompatibleRound
     }
 
+    struct RecoveryChange: Codable, Equatable {
+        enum Kind: String, Codable { case edited, paused, resumed, reset, extendedAfterFailure }
+        let kind: Kind
+        let occurredAt: Date
+        let timerDeadline: Date?
+        let plannedRecovery: Int
+    }
+
     struct Phases: Equatable {
         let recovery: TimeInterval
         let preparationExecutionAndLogging: TimeInterval
@@ -20,6 +28,8 @@ struct TrainingIntervalMeasurement: Codable, Equatable {
     let estimatedWork: Int
     let earlyReadyAt: Date?
     let exclusions: [Exclusion]
+    var originalScheduledDeadline: Date? = nil
+    var recoveryChanges: [RecoveryChange]? = nil
 
     var isValid: Bool {
         [previousConfirmation, scheduledDeadline, completedAt].allSatisfy {
@@ -28,6 +38,12 @@ struct TrainingIntervalMeasurement: Codable, Equatable {
           && (1...172800).contains(estimatedWork)
           && scheduledDeadline >= previousConfirmation
           && completedAt >= previousConfirmation
+          && (originalScheduledDeadline.map { $0.timeIntervalSinceReferenceDate.isFinite && $0 >= previousConfirmation } ?? true)
+          && (recoveryChanges?.allSatisfy {
+              $0.occurredAt >= previousConfirmation && $0.occurredAt <= completedAt
+                && ($0.timerDeadline?.timeIntervalSinceReferenceDate.isFinite ?? true)
+                && (0...3600).contains($0.plannedRecovery)
+          } ?? true)
           && (earlyReadyAt.map {
               $0.timeIntervalSinceReferenceDate.isFinite && $0 >= previousConfirmation &&
               $0 <= completedAt && $0 < scheduledDeadline

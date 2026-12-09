@@ -24,6 +24,8 @@ struct TrainingEffortWindow: Codable, Equatable {
     var earlyReadyAt: Date? = nil
     var interrupted: Bool? = nil
     var followsTransition: Bool? = nil
+    var originalReadyAt: Date? = nil
+    var recoveryChanges: [TrainingIntervalMeasurement.RecoveryChange]? = nil
     var lateAt: Date { readyAt.addingTimeInterval(Double(estimatedSeconds)) }
     func lateSeconds(at date: Date) -> Int { max(0, Int(date.timeIntervalSince(lateAt))) }
     var isValid: Bool { readyAt.timeIntervalSinceReferenceDate.isFinite && (1...172800).contains(estimatedSeconds) && !key.isEmpty && key.count <= 2000 }
@@ -111,7 +113,8 @@ enum TrainingEffortTiming {
                                     estimatedSeconds: seconds, key: key, eligibleForLearning: true,
                                     previousConfirmation: previousOccurrenceID.map { _ in now },
                                     nominalRecovery: previousOccurrenceID.map { _ in session.rest?.plannedSeconds ?? 0 },
-                                    followsTransition: previousOccurrenceID.map { $0 != next.exercise.id })
+                                    followsTransition: previousOccurrenceID.map { $0 != next.exercise.id },
+                                    originalReadyAt: previousOccurrenceID.map { _ in session.rest?.deadline ?? now })
     }
     static func completed(setID: UUID, session: TrainingSession, now: Date, recordedLate: Bool = false) -> TrainingEffortSample? {
         guard let window = session.effortWindow, window.targetSetID == setID, window.isValid,
@@ -124,13 +127,18 @@ enum TrainingEffortTiming {
         if recordedLate { exclusions.append(.lateLog) }
         if window.interrupted == true { exclusions.append(.sessionInterruption) }
         if window.followsTransition == true { exclusions.append(.transition) }
-        if !window.eligibleForLearning { exclusions.append(.recoveryChanged) }
+        let changes = window.recoveryChanges ?? []
+        if changes.contains(where: { $0.kind == .edited || $0.kind == .extendedAfterFailure }) { exclusions.append(.recoveryEdited) }
+        if changes.contains(where: { $0.kind == .paused || $0.kind == .resumed }) { exclusions.append(.recoveryPaused) }
+        if changes.contains(where: { $0.kind == .reset }) { exclusions.append(.recoveryReset) }
+        if !window.eligibleForLearning && changes.isEmpty { exclusions.append(.recoveryChanged) }
         if current != window.key { exclusions.append(.incompatibleRound) }
         var interval: TrainingIntervalMeasurement?
         if let prior = window.previousConfirmation, let recovery = window.nominalRecovery {
             let value = TrainingIntervalMeasurement(previousConfirmation: prior, nominalRecovery: recovery,
                 scheduledDeadline: window.readyAt, completedAt: now, estimatedWork: window.estimatedSeconds,
-                earlyReadyAt: window.earlyReadyAt.flatMap { $0 <= now && $0 < window.readyAt ? $0 : nil }, exclusions: exclusions)
+                earlyReadyAt: window.earlyReadyAt.flatMap { $0 <= now && $0 < window.readyAt ? $0 : nil }, exclusions: exclusions,
+                originalScheduledDeadline: window.originalReadyAt, recoveryChanges: window.recoveryChanges)
             if value.isValid { interval = value }
         }
         return .init(key: window.key, estimatedSeconds: window.estimatedSeconds, observedSeconds: seconds,
@@ -149,8 +157,20 @@ enum TrainingEffortTiming {
         window.earlyReadyAt = min(window.earlyReadyAt ?? now, now)
         session.effortWindow = window
     }
-    static func restChanged(in session: inout TrainingSession) {
-        session.effortWindow?.eligibleForLearning = false
-        if let deadline = session.rest?.deadline { session.effortWindow?.readyAt = deadline }
+    static func restChanged(in session: inout TrainingSession, kind: TrainingIntervalMeasurement.RecoveryChange.Kind? = nil,
+                            now: Date = Date(), explicitDelta: Int = 0) {
+        guard var window = session.effortWindow else { return }
+        window.eligibleForLearning = false
+        if let kind, let rest = session.rest {
+            window.originalReadyAt = window.originalReadyAt ?? window.readyAt
+            window.recoveryChanges = (window.recoveryChanges ?? []) + [
+                .init(kind: kind, occurredAt: now, timerDeadline: rest.deadline, plannedRecovery: rest.plannedSeconds)
+            ]
+            if kind == .edited || kind == .extendedAfterFailure {
+                let revised = window.readyAt.addingTimeInterval(Double(explicitDelta))
+                window.readyAt = max(window.previousConfirmation ?? revised, revised)
+            }
+        }
+        session.effortWindow = window
     }
 }

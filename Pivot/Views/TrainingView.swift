@@ -606,8 +606,8 @@ struct TrainingSessionView: View {
                     if hasStarted && session.end == nil && !removed {
                         let next = TrainingWorkoutContext.next(in: session, focusedSetID: controlsFocusID ?? WorkoutRuntime.focusedSet[session.id])
                         WorkoutRecoveryBar(session: session, next: next,
-                            pause: { session.rest?.togglePause(); TrainingEffortTiming.restChanged(in: &session); save() },
-                            reset: { session.rest?.resetCountdown(); TrainingEffortTiming.restChanged(in: &session); save() },
+                            pause: { TrainingRecovery.togglePause(in: &session); save() },
+                            reset: { TrainingRecovery.reset(in: &session); save() },
                             adjust: { seconds in TrainingRecovery.adjust(in: &session, by: seconds); save() },
                             advance: {
                                 WorkoutRuntime.finishRest(&session)

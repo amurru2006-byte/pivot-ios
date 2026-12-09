@@ -167,13 +167,23 @@ struct WorkoutRecoveryBar: View {
         } else if let window = session.effortWindow, window.lateSeconds(at: now) > 0 {
             Text("+" + TrainingEffortTiming.clock(window.lateSeconds(at: now)))
                 .foregroundStyle(.red).accessibilityLabel("Ritardo stimato")
-        } else { Text(session.effortWindow == nil ? "Recupero terminato" : "Serie in corso").font(.subheadline) }
+        } else if let window = session.effortWindow {
+            effortClock(window, at: now)
+        } else { Text("Recupero terminato").font(.subheadline) }
     }
     @ViewBuilder private func effortClock(_ window: TrainingEffortWindow, at now: Date) -> some View {
         if window.lateSeconds(at: now) > 0 {
             Text("Ritardo stimato +" + TrainingEffortTiming.clock(window.lateSeconds(at: now)))
                 .foregroundStyle(.red).monospacedDigit().accessibilityIdentifier("workout-effort-delay")
-        } else { Text("Serie in corso").font(.subheadline) }
+        } else if now < window.readyAt {
+            Text("Recupero nominale · " + TrainingEffortTiming.clock(Int(ceil(window.readyAt.timeIntervalSince(now)))))
+                .font(.subheadline).monospacedDigit()
+                .accessibilityIdentifier("workout-nominal-countdown")
+        } else {
+            Text("Preparazione, serie e registrazione · " + TrainingEffortTiming.clock(Int(ceil(window.lateAt.timeIntervalSince(now)))))
+                .font(.subheadline).monospacedDigit()
+                .accessibilityIdentifier("workout-estimated-effort")
+        }
     }
     private var audioControl: some View {
         let sounding = audio.alerting.contains(WorkoutRestAlarm.id(sessionID: session.id))
