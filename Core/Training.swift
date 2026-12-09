@@ -12,6 +12,7 @@ struct TrainingExercise: Codable, Identifiable, Equatable {
     var isometric: Bool? = nil
     var separateSides: Bool? = nil
     var weightedHold: Bool? = nil
+    var bodyweightOnly: Bool? = nil
     var prescribedSets: [TrainingSetPrescription]? = nil
     var trainingMaxKey: String? = nil
     var tempo: TrainingTempo? = nil
@@ -184,9 +185,23 @@ struct TrainingSet: Codable, Identifiable, Equatable {
         guard exercise.usesDuration else { return false }
         return exercise.separateSides == true ? leftSeconds == 0 && rightSeconds == 0 : durationSeconds == 0
     }
+    func usesRepOnlyEntry(_ exercise: TrainingExercise) -> Bool {
+        !exercise.usesDuration && exercise.separateSides != true && prescription?.attemptRole == nil
+            && (exercise.excludesStrengthMetrics || exercise.bodyweightOnly == true)
+            && kg == nil && prescribedLoadKg == nil && prescription?.targetLoadKg == nil
+            && prescription?.targetPercentOfTrainingMax == nil
+    }
+    func showsStandardLoadField(_ exercise: TrainingExercise) -> Bool {
+        if exercise.usesDuration { return exercise.weightedHold == true }
+        if exercise.separateSides == true && prescription != nil { return false }
+        return !usesRepOnlyEntry(exercise)
+    }
     func canComplete(_ exercise: TrainingExercise) -> Bool {
         guard skipped != true else { return false }
-        if exercise.excludesStrengthMetrics && !exercise.usesDuration && exercise.separateSides != true { return (reps ?? 0) > 0 }
+        if usesRepOnlyEntry(exercise) { return (reps ?? 0) > 0 }
+        if exercise.excludesStrengthMetrics && !exercise.usesDuration && exercise.separateSides != true
+            && prescription?.attemptRole == nil && prescribedLoadKg == nil && prescription?.targetLoadKg == nil
+            && prescription?.targetPercentOfTrainingMax == nil { return (reps ?? 0) > 0 }
         if exercise.usesDuration {
             let valid = exercise.separateSides == true
                 ? leftSeconds.map { $0 >= 0 } == true && rightSeconds.map { $0 >= 0 } == true && ((leftSeconds ?? 0) + (rightSeconds ?? 0)) > 0

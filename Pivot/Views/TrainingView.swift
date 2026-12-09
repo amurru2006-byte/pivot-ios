@@ -482,7 +482,7 @@ private struct RetroactiveWorkoutEditor: View {
                         IntegerField(title: "Durata · s", value: $draft.exercises[ei].sets[si].durationSeconds)
                     }
                 } else if !(exercise.separateSides == true && set.prescription != nil) {
-                    if !exercise.excludesStrengthMetrics || exercise.separateSides == true {
+                    if set.showsStandardLoadField(exercise) {
                         DecimalField(title: "Carico", unit: "kg", value: $draft.exercises[ei].sets[si].kg)
                     }
                     if set.prescription?.attemptRole == nil {
@@ -872,8 +872,7 @@ struct TrainingSessionView: View {
             if !hasCompletedSets {
                 DisclosureGroup("Impostazioni esercizio") {
                     Toggle("Isometria · registra secondi", isOn: Binding(get: { session.exercises[index].exercise.usesDuration }, set: { session.exercises[index].exercise.isometric = $0 }))
-                    if session.exercises[index].exercise.usesDuration {
-                        Toggle("Durata separata per lato", isOn: Binding(get: { session.exercises[index].exercise.separateSides == true }, set: { session.exercises[index].exercise.separateSides = $0 }))
+undefined, isOn: Binding(get: { session.exercises[index].exercise.separateSides == true }, set: { session.exercises[index].exercise.separateSides = $0 }))
                         Toggle("Zavorra", isOn: Binding(get: { session.exercises[index].exercise.weightedHold == true }, set: { session.exercises[index].exercise.weightedHold = $0 }))
                     }
                 }
@@ -887,7 +886,7 @@ struct TrainingSessionView: View {
                     .font(.subheadline.weight(.semibold)).foregroundStyle(PivotTheme.amber)
                 if let reason = session.exercises[index].skipReason { Text(reason).font(.caption).foregroundStyle(PivotTheme.muted) }
             }
-            workoutSetColumnHeadings(exercise)
+            workoutSetColumnHeadings(exercise, showsLoad: log.sets.contains { $0.showsStandardLoadField(exercise) })
             VStack(spacing: 6) {
                 ForEach(session.exercises[index].sets) { set in
                     if let setIndex = session.exercises[index].sets.firstIndex(where: { $0.id == set.id }) {
@@ -985,10 +984,10 @@ struct TrainingSessionView: View {
             sessionStructureChanged(); save()
         } catch { message = "Drop non aggiunto: il round è già registrato o non contiene un Heavy del lato scelto." }
     }
-    private func workoutSetColumnHeadings(_ exercise: TrainingExercise) -> some View {
+    private func workoutSetColumnHeadings(_ exercise: TrainingExercise, showsLoad: Bool) -> some View {
         HStack(spacing: 6) {
             Text("SET").frame(width: 40)
-            if !exercise.usesDuration || exercise.weightedHold == true {
+            if showsLoad {
                 Text("KG").frame(maxWidth: .infinity)
             }
             if exercise.usesDuration && exercise.separateSides == true {
@@ -1043,8 +1042,14 @@ struct TrainingSessionView: View {
                     TrainingProgramSetEntry(set: $session.exercises[exerciseIndex].sets[setIndex], exercise: exercise, showsEffort: false)
                         .disabled(!hasStarted || store.locked || store.isRestoring || set.isResolved || historicalEdit)
                 }
-                if setIndex == 0, let suggestion = exercise.progressionRule?.suggestion(for: session.exercises[exerciseIndex]) {
-                    Text(suggestion).font(.caption).foregroundStyle(PivotTheme.blue)
+                if setIndex == 0, let rule = exercise.progressionRule {
+                    let log = session.exercises[exerciseIndex]
+                    if let suggestion = rule.suggestion(for: log) {
+                        Text(suggestion).font(.caption).foregroundStyle(PivotTheme.blue)
+                    } else if rule.requiresEffortConfirmation(for: log) {
+                        Text("Hai raggiunto le ripetizioni. Prima di aumentare il carico, conferma quante ripetizioni avevi ancora in riserva.")
+                            .font(.caption).foregroundStyle(PivotTheme.muted)
+                    }
                 }
                 setFields(exerciseIndex: exerciseIndex, setIndex: setIndex, exercise: exercise, set: set, showsCompletion: !roundComponent)
                 if isActive && !store.locked && !finishing {
@@ -1075,7 +1080,7 @@ struct TrainingSessionView: View {
         HStack(spacing: 6) {
             setTypeMenu(exerciseIndex: exerciseIndex, setIndex: setIndex)
                 .frame(width: 40).disabled(set.prescription != nil)
-            if (!exercise.usesDuration || exercise.weightedHold == true) && !(exercise.separateSides == true && !exercise.usesDuration && set.prescription != nil) {
+            if set.showsStandardLoadField(exercise) {
                 DecimalField(title: exercise.usesDuration ? "Zavorra" : "Carico", unit: "kg",
                              value: weightBinding(exerciseIndex: exerciseIndex, setIndex: setIndex),
                              identifier: "weight-\(exercise.id)-\(setIndex)", compact: true)

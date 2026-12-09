@@ -35,6 +35,26 @@ struct TrainingProgressionRule: Codable, Equatable {
             && (targetRIRMax.map { $0.isFinite && (targetRIR...10).contains($0) } ?? true)
             && loadIncrement.isFinite && (0.1...100).contains(loadIncrement)
     }
+    /// Missing ratings are unknown, not proof of hitting the prescribed RIR.
+    func requiresEffortConfirmation(for log: TrainingExerciseLog) -> Bool {
+        let kinds: [TrainingSetKind] = [.working, .backoff, .superset]
+        let required = log.sets.filter { $0.isAdditional != true && kinds.contains($0.resolvedKind) }
+        guard isValid, !log.exercise.usesDuration, log.skipped != true, !required.isEmpty,
+              required.count == (log.exercise.prescribedSets?.filter { kinds.contains($0.kind) }.count ?? log.exercise.sets)
+        else { return false }
+        let range = targetRIR...(targetRIRMax ?? targetRIR)
+        return required.contains { $0.actualRIR == nil }
+            && required.allSatisfy { set in
+                guard set.done, set.skipped != true, !set.reachesFailure,
+                      set.actualRIR.map(range.contains) ?? true else { return false }
+                if log.exercise.separateSides == true {
+                    if set.performedSide == .left { return (set.leftReps ?? 0) >= repMax }
+                    if set.performedSide == .right { return (set.rightReps ?? 0) >= repMax }
+                    return (set.leftReps ?? 0) >= repMax && (set.rightReps ?? 0) >= repMax
+                }
+                return (set.reps ?? 0) >= repMax
+            }
+    }
     func suggestion(for log: TrainingExerciseLog) -> String? {
         let required = log.sets.filter { $0.isAdditional != true && [.working, .backoff, .superset].contains($0.resolvedKind) }
         guard isValid, log.skipped != true, !required.isEmpty,

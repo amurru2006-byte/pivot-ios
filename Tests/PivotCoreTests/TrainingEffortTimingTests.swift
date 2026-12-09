@@ -265,4 +265,37 @@ final class TrainingEffortTimingTests: XCTestCase {
         XCTAssertNil(TrainingIntensityPresentation.target(p, exercise: mobility))
     }
 
+    func testLoadFieldsSeparateBodyweightFromExplicitZeroAndUnknownLoad() {
+        var exercise = session().exercises[0].exercise
+        let absent = TrainingSet(number: 1, reps: 8)
+        let zero = TrainingSet(number: 1, kg: 0, reps: 8)
+        XCTAssertTrue(absent.showsStandardLoadField(exercise))
+        XCTAssertFalse(absent.canComplete(exercise))
+        XCTAssertTrue(zero.canComplete(exercise))
+        exercise.bodyweightOnly = true
+        XCTAssertFalse(absent.showsStandardLoadField(exercise))
+        XCTAssertTrue(absent.canComplete(exercise))
+        XCTAssertNil(absent.kg)
+        XCTAssertTrue(zero.showsStandardLoadField(exercise))
+        XCTAssertEqual(zero.kg, 0)
+        exercise.isometric = true
+        XCTAssertFalse(absent.showsStandardLoadField(exercise))
+        exercise.weightedHold = true
+        XCTAssertTrue(absent.showsStandardLoadField(exercise))
+    }
+
+    func testMissingRIRAsksForConfirmationWithoutPromotingALoad() {
+        var log = session().exercises[0]
+        log.sets[0].done = true
+        log.sets[1].done = true
+        let rule = TrainingProgressionRule(repMin: 2, repMax: 3, targetRIR: 2, targetRIRMax: 3, loadIncrement: 2.5)
+        XCTAssertTrue(rule.requiresEffortConfirmation(for: log))
+        XCTAssertNil(rule.suggestion(for: log))
+        log.sets[0].actualRIR = 0
+        XCTAssertFalse(rule.requiresEffortConfirmation(for: log))
+        log.sets[0].actualRIR = 2
+        log.sets[1].actualRIR = 3
+        XCTAssertNotNil(rule.suggestion(for: log))
+    }
+
 }
