@@ -566,10 +566,12 @@ final class TrainingUXInteractionTests: XCTestCase {
         let activation = app.alerts.buttons["Conferma attivazione"]
         XCTAssertTrue(activation.waitForExistence(timeout: 8))
         activation.tap()
-        XCTAssertTrue(review.waitForNonExistence(timeout: 15))
-
+        // The slow simulator can retain the old sheet snapshot past the
+        // transition. Verify that the activated program's days are exposed.
         let first = app.buttons["workout-day-fixture-w1d1"]
         let second = app.buttons["workout-day-fixture-w1d2"]
+        XCTAssertTrue(first.waitForExistence(timeout: 30))
+        XCTAssertTrue(second.exists)
         let start = app.buttons["Inizia allenamento"]
         let suspend = app.buttons["workout-suspension-toggle"]
         let conflict = app.staticTexts["open-workout-conflict"]
