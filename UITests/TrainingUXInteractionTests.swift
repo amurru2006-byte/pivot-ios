@@ -16,6 +16,14 @@ final class TrainingUXInteractionTests: XCTestCase {
         let gym = app.tabBars.buttons["Palestra"]
         XCTAssertTrue(gym.waitForExistence(timeout: 20))
         gym.tap()
+        let screen = app.navigationBars["Palestra"]
+        if !screen.waitForExistence(timeout: 12) {
+            // Confirm the tab switch before searching fixtures. A cold
+            // launch may leave the very first tap on the Home screen.
+            XCTAssertTrue(gym.isHittable)
+            gym.tap()
+        }
+        XCTAssertTrue(screen.waitForExistence(timeout: 15))
         return app
     }
 

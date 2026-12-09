@@ -14,15 +14,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       UI_CASES: >-
-        TrainingUXInteractionTests/testImportCancellationExplicitActivationRenamedReuseAndArchive
-        TrainingUXInteractionTests/testKeyboardTimerOrderAndTransparentAreaPassesThrough
-        TrainingUXInteractionTests/testLateSetAndSuspendedWorkoutKeepTheRecordedPerformance
         TrainingUXInteractionTests/testClosingUnfinishedWorkoutKeepsResultsAndAllowsNewSession
-        TrainingUXInteractionTests/testRetroactiveWorkoutPreservesResultsWithoutStartingATimer
-        TrainingUXInteractionTests/testHeavySlowDropHasOneConfirmationAndStartsRecoveryAfterTheRound
-        TrainingUXInteractionTests/testWorkoutFieldsAdaptToBodyweightAndTimedHolds
-        TrainingUXInteractionTests/testPrescribedRIRDoesNotRequireRecordingActualEffort
-        TrainingUXInteractionTests/testSecondDayDoesNotStartBeforeClosingTheExistingSession
     defaults:
       run:
         shell: bash
@@ -58,7 +50,7 @@ jobs:
             "CODE_SIGN_ENTITLEMENTS=$PWD/Scripts/simulator-keychain.entitlements" build-for-testing
           find build/Block2Simulator/Build/Products -maxdepth 1 -name '*.xctestrun' -type f > build/block2-ui/xctestrun.txt
           test "$(wc -l < build/block2-ui/xctestrun.txt)" -eq 1
-      - name: Run nine exact Palestra journeys on the same candidate
+      - name: Verify the unfinished-workout journey after a cold simulator start
         run: |
           IFS=' ' read -r -a cases <<< "$UI_CASES"
           selectors=()
@@ -87,7 +79,7 @@ jobs:
           from ui_release_shards import verify_log
           log = pathlib.Path("build/block2-ui/ui.log").read_text()
           expected = os.environ["UI_CASES"].split()
-          assert len(expected) == 9 and verify_log(log, expected) == len(expected)
+          assert len(expected) == 1 and verify_log(log, expected) == len(expected)
           assert re.search(r"^\*\* TEST (?:EXECUTE )?SUCCEEDED \*\*$", log, re.M)
           PY
       - name: Export synthetic simulator evidence

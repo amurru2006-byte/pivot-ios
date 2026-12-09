@@ -15,6 +15,43 @@ final class EncryptedBackupTests: XCTestCase {
         XCTAssertEqual(try EncryptedBackup.decoded(archive, password: password).clients.first?.name, data.clients.first?.name)
     }
 
+    func testEncryptedWorkoutBackupPreservesSuspensionAndHistoricEvidence() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        func makeSession() -> TrainingSession {
+            let exercise = TrainingExercise(id: "qa-bench", name: "Bench Press", sets: 2,
+                                            reps: "3", restSeconds: 90, coachNotes: "")
+            return .init(planID: UUID(), dayName: "Synthetic Workout", start: now,
+                         exercises: [.init(exercise: exercise,
+                            sets: [.init(number: 1, kg: 50, reps: 3), .init(number: 2, kg: 50, reps: 3)])],
+                         updatedAt: now)
+        }
+
+        var suspended = makeSession()
+        suspended.notes = "Only synthetic confidential workout data"
+        XCTAssertEqual(TrainingCompletion.toggle(in: &suspended, exerciseIndex: 0, setIndex: 0, now: now), .performed)
+        XCTAssertTrue(TrainingSessionSuspension.suspend(&suspended, now: now.addingTimeInterval(30)))
+
+        let draft = makeSession()
+        let historic = try TrainingRetroactiveRecording.completed(draft,
+            performedFrom: now.addingTimeInterval(-3600), performedTo: now.addingTimeInterval(-1800),
+            performedSetIDs: [draft.exercises[0].sets[0].id], recordedAt: now)
+        var unfinished = makeSession()
+        XCTAssertEqual(TrainingCompletion.toggle(in: &unfinished, exerciseIndex: 0, setIndex: 0, now: now), .performed)
+        let closed = try TrainingFinalization.abandoned(unfinished, now: now.addingTimeInterval(60))
+
+        var data = AppData()
+        data.training = TrainingLibrary(sessions: [suspended, historic, closed])
+        let key = try EncryptedBackup.prepare(password: password, confirmation: password)
+        let archive = try EncryptedBackup.seal(BackupCodec.encode(data), using: key)
+        XCTAssertNil(archive.range(of: Data(suspended.notes.utf8)))
+        XCTAssertThrowsError(try EncryptedBackup.decoded(archive, password: "A different synthetic passphrase"))
+        let restored = try XCTUnwrap(try EncryptedBackup.decoded(archive, password: password).training)
+        XCTAssertEqual(restored.sessions, [suspended, historic, closed])
+        XCTAssertTrue(restored.sessions[0].isSuspended)
+        XCTAssertNil(restored.sessions[1].exercises[0].sets[0].completedAt)
+        XCTAssertEqual(restored.sessions[2].wasAbandoned, true)
+    }
+
     func testFreshNonceAndFreshPasswordConfiguration() throws {
         let key = try EncryptedBackup.prepare(password: password, confirmation: password)
         let clear = Data("Synthetic contents".utf8)
