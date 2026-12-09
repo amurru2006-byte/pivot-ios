@@ -333,23 +333,38 @@ final class TrainingUXInteractionTests: XCTestCase {
         entry.tap()
         let dayPicker = app.buttons["retroactive-day-test-a"]
         XCTAssertTrue(dayPicker.waitForExistence(timeout: 10))
-        tap(dayPicker, in: app)
+        XCTAssertTrue(dayPicker.isHittable)
+        dayPicker.tap()
+        let form = app.collectionViews.firstMatch
+        XCTAssertTrue(form.waitForExistence(timeout: 10))
+        // The global helper uses the tab bar as an occlusion boundary. For
+        // controls in a sheet, use the sheet's own scrollable form instead.
+        func tapForm(_ control: XCUIElement) {
+            for _ in 0..<4 {
+                if control.exists && control.isHittable { break }
+                let from = form.coordinate(withNormalizedOffset: CGVector(dx: 0.60, dy: 0.63))
+                let to = form.coordinate(withNormalizedOffset: CGVector(dx: 0.60, dy: 0.31))
+                from.press(forDuration: 0.05, thenDragTo: to)
+            }
+            XCTAssertTrue(control.isHittable)
+            control.tap()
+        }
         let select = app.switches["retroactive-set-0-0"]
         XCTAssertTrue(select.waitForExistence(timeout: 10))
         XCTAssertFalse(timer.exists)
-        tap(select, in: app)
+        tapForm(select)
         let kg = app.textFields["retroactive-weight-0-0"]
         let reps = app.textFields["retroactive-reps-0-0"]
         let keyboard = app.keyboards.firstMatch
         for (field, value) in [(kg, "20"), (reps, "6")] {
-            tap(field, in: app)
+            tapForm(field)
             XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
             app.typeText(value)
             let done = app.buttons["Fine"].firstMatch
             if done.exists && done.isHittable { done.tap() }
         }
         let save = app.buttons["save-retroactive-workout"]
-        tap(save, in: app)
+        tapForm(save)
         XCTAssertTrue(app.staticTexts["retroactive-workout-saved"].waitForExistence(timeout: 14))
         XCTAssertFalse(timer.exists)
         screenshot("palestra-retroactive-saved", app: app)
