@@ -21,6 +21,15 @@ Base congelata: `134f907b505831df5585422d9d51ada99af53c15`, collaudo #13. Nessun
 
 - [Aggiunta di una serie allo storico](https://github.com/amurru2006-byte/pivot-ios/actions/runs/48352183239): seconda serie nella stessa seduta chiusa, prima serie intatta, nessun timer.
 
-Ancora da verificare: collaudo cumulativo, Live Activity/AlarmKit/Dynamic Island su dispositivo fisico e prova end-to-end di backup cifrato. Nessun pacchetto da installare; questi risultati non autorizzano merge o distribuzione.
+- [Ultimo collaudo cumulativo](https://github.com/amurru2006-byte/pivot-ios/actions/runs/48382825376): 1.226 test Core, compilazione, 8/9 UI. La nona prova si era fermata prima della seduta su Home. Il successivo [collaudo mirato](https://github.com/amurru2006-byte/pivot-ios/actions/runs/48400503126) ha superato quel percorso e 1.227 test Core, incluso il ripristino cifrato sintetico di una seduta sospesa, una retroattiva e una chiusa senza completarla; password errata rifiutata. Nessun cambio al codice dell’app fra queste prove.
+
+### Verifiche ancora aperte
+
+1. Eseguire i nove percorsi nello stesso collaudo finale dopo il controllo di ingresso alla scheda Palestra.
+2. Su iPhone, usando una build privata solo se autorizzata: aprire una seduta sintetica, registrare una serie, bloccare e riaprire lo schermo. Controllare Live Activity e Dynamic Island, avanzamento prima della scadenza nominale, stop del suono senza alterare la misurazione, sospensione e chiusura senza allarmi residui.
+3. Nella stessa build, separatamente e con soli dati sintetici, esportare un backup cifrato. Verificare che una password errata non sostituisca i dati, poi ripristinare con quella corretta e riaprire l’app. Controllare carichi, reps, sessione sospesa e retroattiva, note, prescrizione originale e assenza di timer inventati. Il test Core prova il formato, non l’intera interazione con Files e Keychain.
+4. Le indicazioni esplicite di recupero interno possono comparire come note di componente; non sono convertite in un countdown interno automatico. I recuperi nominali di riga non avviano un timer prima della conferma del round.
+
+Nessun pacchetto da installare; questi risultati non autorizzano merge o distribuzione.
 
 Previsioni/calendario, Coach, sonno e PDF restano nei blocchi successivi. Non aggiungere servizi o dipendenze in rete.
