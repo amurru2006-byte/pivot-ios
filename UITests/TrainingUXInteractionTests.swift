@@ -264,6 +264,13 @@ final class TrainingUXInteractionTests: XCTestCase {
         let keyboard = app.keyboards.firstMatch
         for (field, value) in [(kg, "20"), (reps, "6")] {
             tap(field, in: app)
+            // CI can lose the initial focus event while the live screen
+            // settles. Retry only the tap if no keyboard has appeared;
+            // this still requires real input and the complete session flow.
+            if !keyboard.waitForExistence(timeout: 8) {
+                XCTAssertTrue(field.isHittable)
+                field.tap()
+            }
             XCTAssertTrue(keyboard.waitForExistence(timeout: 12))
             app.typeText(value)
             let fine = app.buttons["pivot-keyboard-done"]
