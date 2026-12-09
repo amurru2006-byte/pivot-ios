@@ -69,7 +69,7 @@ struct TrainingRound: Identifiable {
             copy.exercises[exerciseIndex].sets[i].appliedRestSeconds = copy.exercises[exerciseIndex].sets[i].id == round.components.last?.id ? seconds : 0
         }
         copy.rest = seconds > 0 ? .init(exerciseID: log.id, setID: round.components.last!.id, seconds: seconds, now: now) : nil
-        TrainingEffortTiming.prepare(in: &copy, library: library, now: now)
+        TrainingEffortTiming.prepare(in: &copy, library: library, now: now, previousOccurrenceID: log.exercise.id)
         session = copy; return .performed
     }
 }

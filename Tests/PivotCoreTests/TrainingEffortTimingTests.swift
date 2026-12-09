@@ -298,4 +298,37 @@ final class TrainingEffortTimingTests: XCTestCase {
         XCTAssertNotNil(rule.suggestion(for: log))
     }
 
+    func testRoundCompletionStartsOnlyOneRestAndAnchorsTheNextInterval() throws {
+        var value = session()
+        let prescriptions = TrainingRound.prescriptions(number: 1, unilateral: false)
+        let components = prescriptions.enumerated().map { index, p in
+            TrainingSet(number: index + 1, kg: 40, reps: 10, kind: p.kind, prescription: p)
+        }
+        let next = TrainingSet(number: 3, kg: 30, reps: 10)
+        value.exercises[0].sets = components + [next]
+        XCTAssertNil(value.rest)
+        XCTAssertEqual(TrainingRound.complete(in: &value, exerciseIndex: 0, setID: components[0].id, now: now), .performed)
+        XCTAssertEqual(value.rest?.setID, components.last?.id)
+        XCTAssertEqual(value.exercises[0].sets[0].appliedRestSeconds, 0)
+        XCTAssertEqual(value.exercises[0].sets[1].appliedRestSeconds, 150)
+        XCTAssertEqual(value.effortWindow?.previousConfirmation, now)
+        XCTAssertEqual(value.effortWindow?.nominalRecovery, 150)
+        let window = try XCTUnwrap(value.effortWindow)
+        XCTAssertEqual(TrainingCompletion.toggle(in: &value, exerciseIndex: 0, setIndex: 2, now: window.lateAt), .performed)
+        let measured = try XCTUnwrap(value.exercises[0].sets[2].effortTiming?.interval)
+        XCTAssertEqual(measured.previousConfirmation, now)
+    }
+
+    func testRoundComponentOrderFollowsPrescriptionNotStorageOrSide() throws {
+        let prescriptions = TrainingRound.prescriptions(number: 1, unilateral: true)
+        let initial = prescriptions.enumerated().map { index, p in
+            TrainingSet(number: index + 1, kind: p.kind, prescription: p)
+        }
+        var log = session().exercises[0]
+        log.sets = Array(initial.reversed())
+        let ordered = try XCTUnwrap(TrainingRound.containing(initial[0], in: log))
+        XCTAssertEqual(ordered.components.map(\.id), initial.map(\.id))
+        XCTAssertEqual(ordered.components.map(\.performedSide), [.right, .left, .left, .right])
+    }
+
 }

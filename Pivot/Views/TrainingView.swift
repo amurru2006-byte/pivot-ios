@@ -941,44 +941,43 @@ struct TrainingSessionView: View {
     }
     private func heavySlowRound(_ round: TrainingRound, exerciseIndex: Int, exercise: TrainingExercise,
                                 comparable: [UUID: TrainingSet]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Heavy + Slow Drop · ROUND \(round.number)").font(.headline)
-            Text("Cambio di carico compreso nel round. Una sola conferma finale; ogni componente resta nello storico.")
-                .font(.caption).foregroundStyle(PivotTheme.muted)
-            ForEach(round.components) { component in
-                if let si = session.exercises[exerciseIndex].sets.firstIndex(where: { $0.id == component.id }) {
-                    Text(component.resolvedKind == .dropSet ? "SLOW DROP" : "HEAVY").font(.caption.bold())
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Heavy + Slow Drop · Round \(round.number)").font(.headline)
+                Spacer()
+                Menu {
                     if exercise.separateSides == true {
-                        Picker("Lato eseguito", selection: Binding(get: { session.exercises[exerciseIndex].sets[si].actualSide }, set: { side in
-                            var set = session.exercises[exerciseIndex].sets[si]; set.actualSide = side
-                            if set.performedSide == .left { set.rightLoadKg = nil; set.rightReps = nil }
-                            if set.performedSide == .right { set.leftLoadKg = nil; set.leftReps = nil }
-                            session.exercises[exerciseIndex].sets[si] = set; sessionStructureChanged()
-                        })) {
-                            Text("Come prescritto").tag(TrainingExecutionSide?.none)
-                            Text("Sinistra").tag(TrainingExecutionSide?.some(.left))
-                            Text("Destra").tag(TrainingExecutionSide?.some(.right))
-                            Text("Entrambi").tag(TrainingExecutionSide?.some(.both))
-                        }.disabled(!hasStarted || component.isResolved || store.locked)
-                    }
+                        Button("Aggiungi Slow Drop SX") { addSlowDrop(round, side: .left, exerciseIndex: exerciseIndex) }
+                        Button("Aggiungi Slow Drop DX") { addSlowDrop(round, side: .right, exerciseIndex: exerciseIndex) }
+                    } else { Button("Aggiungi Slow Drop") { addSlowDrop(round, side: nil, exerciseIndex: exerciseIndex) } }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.title3)
+                }.accessibilityLabel("Opzioni round")
+                    .disabled(!hasStarted || session.isSuspended || store.locked || round.components.contains(where: \.isResolved))
+            }
+            ForEach(Array(round.components.enumerated()), id: \.element.id) { position, component in
+                let prior = position == 0 ? nil : round.components[position - 1]
+                let isDrop = component.resolvedKind == .dropSet
+                let beginsSection = prior == nil || (prior?.resolvedKind == .dropSet) != isDrop
+                let label = TrainingIntensityPresentation.workoutTarget(component, exercise: exercise)
+                if beginsSection {
+                    Text(isDrop ? "SLOW DROP" : "HEAVY").font(.caption.bold())
+                }
+                if let label, beginsSection || prior.flatMap({ TrainingIntensityPresentation.workoutTarget($0, exercise: exercise) }) != label {
+                    Text("Previsto · \(label)").font(.caption).foregroundStyle(PivotTheme.muted)
+                }
+                if let si = session.exercises[exerciseIndex].sets.firstIndex(where: { $0.id == component.id }) {
                     workoutSetRow(exerciseIndex: exerciseIndex, setIndex: si, exercise: exercise,
-                        target: TrainingSetEntry.target(for: si, in: session.exercises[exerciseIndex]),
-                        previous: comparable[component.id], isActive: false, roundComponent: true)
+                        target: nil, previous: comparable[component.id], isActive: false, roundComponent: true)
                 }
             }
-            Menu("Aggiungi Slow Drop a questo round") {
-                if exercise.separateSides == true {
-                    Button("Sinistra") { addSlowDrop(round, side: .left, exerciseIndex: exerciseIndex) }
-                    Button("Destra") { addSlowDrop(round, side: .right, exerciseIndex: exerciseIndex) }
-                } else { Button("Bilaterale") { addSlowDrop(round, side: nil, exerciseIndex: exerciseIndex) } }
-            }.disabled(!hasStarted || store.locked || round.components.contains(where: \.isResolved))
             Button {
                 let result = TrainingRound.complete(in: &session, exerciseIndex: exerciseIndex,
                     setID: round.components[0].id, library: store.data.training)
                 guard result != .invalid else { message = "Completa carichi e reps di tutte le componenti prima di confermare il round."; return }
                 WorkoutRuntime.focusedSet[session.id] = nil; controlsFocusID = nil; revealedSetID = nil; save()
             } label: { Label(round.completed ? "Riapri round" : "COMPLETA ROUND", systemImage: round.completed ? "checkmark.circle.fill" : "checkmark.circle") }
-                .buttonStyle(PivotPrimaryButton()).disabled(!hasStarted || store.locked || session.end != nil)
+                .buttonStyle(PivotPrimaryButton()).disabled(!hasStarted || store.locked || session.end != nil || session.isSuspended)
                 .accessibilityIdentifier("round-done-\(exercise.id)-\(round.number)")
             Text("Recupero a fine round: " + TrainingEffortTiming.clock(TrainingRecovery.roundSeconds(round.components, exercise: exercise)))
                 .font(.caption)
@@ -1228,6 +1227,21 @@ struct TrainingSessionView: View {
                 }
                 Section("Tipo e intensità") {
                     setTypeMenu(exerciseIndex: exerciseIndex, setIndex: setIndex, expanded: true).disabled(set.prescription != nil)
+                    if exercise.separateSides == true, TrainingRound.containing(set, in: session.exercises[exerciseIndex]) != nil {
+                        Picker("Lato eseguito", selection: Binding(get: { session.exercises[exerciseIndex].sets[setIndex].actualSide }, set: { side in
+                            var current = session.exercises[exerciseIndex].sets[setIndex]
+                            current.actualSide = side
+                            if current.performedSide == .left { current.rightLoadKg = nil; current.rightReps = nil }
+                            if current.performedSide == .right { current.leftLoadKg = nil; current.leftReps = nil }
+                            session.exercises[exerciseIndex].sets[setIndex] = current
+                            sessionStructureChanged()
+                        })) {
+                            Text("Come prescritto").tag(TrainingExecutionSide?.none)
+                            Text("Sinistra").tag(TrainingExecutionSide?.some(.left))
+                            Text("Destra").tag(TrainingExecutionSide?.some(.right))
+                            Text("Entrambi").tag(TrainingExecutionSide?.some(.both))
+                        }.disabled(!hasStarted || session.isSuspended || set.isResolved || store.locked)
+                    }
                     Toggle("Failure · cedimento", isOn: Binding(get: {
                         session.exercises[exerciseIndex].sets[setIndex].reachesFailure
                     }, set: { session.exercises[exerciseIndex].sets[setIndex].toFailure = $0 }))
