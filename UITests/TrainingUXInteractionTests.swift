@@ -324,7 +324,7 @@ final class TrainingUXInteractionTests: XCTestCase {
 
 
     func testRetroactiveWorkoutPreservesResultsWithoutStartingATimer() {
-        let app = startGym(extraArguments: ["--retroactive-recording-test"])
+        let app = startGym(layout: true, extraArguments: ["--retroactive-recording-test"])
         openImport(in: app); saveImport(in: app); activate(in: app)
         let timer = app.descendants(matching: .any)["workout-recovery-bar"].firstMatch
         tap(app.buttons["training-more-actions"], in: app)
@@ -404,6 +404,46 @@ final class TrainingUXInteractionTests: XCTestCase {
         scrollControlIntoView(savedReps, in: app)
         XCTAssertEqual(savedReps.value as? String, "6")
         screenshot("palestra-retroactive-history", app: app)
+
+        // Add one missing set directly to the existing closed workout.
+        // This must not create another session or modify the first result.
+        let missingKg = app.textFields["weight-test-exercise-1"]
+        let missingReps = app.textFields["reps-test-exercise-1"]
+        for (field, value) in [(missingKg, "25"), (missingReps, "5")] {
+            tap(field, in: app)
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+            let fine = app.buttons["pivot-keyboard-done"]
+            XCTAssertTrue(fine.waitForExistence(timeout: 8))
+            app.typeText(value)
+            fine.tap()
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8))
+        }
+        let add = app.buttons["set-done-test-exercise-1"]
+        tap(add, in: app)
+        XCTAssertEqual(add.value as? String, "Fatta")
+        XCTAssertFalse(timer.exists)
+        tap(app.buttons["set-options-test-exercise-1"], in: app)
+        let optionsBar = app.navigationBars["Serie 2"]
+        XCTAssertTrue(optionsBar.waitForExistence(timeout: 8))
+        let marker = app.staticTexts["set-retroactive-recorded"]
+        let sheet = app.collectionViews.firstMatch
+        for _ in 0..<4 {
+            if marker.exists && marker.isHittable { break }
+            let start = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.60, dy: 0.82))
+            let end = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.60, dy: 0.24))
+            start.press(forDuration: 0.06, thenDragTo: end)
+        }
+        XCTAssertTrue(marker.exists && marker.isHittable)
+        screenshot("palestra-retroactive-missing-set", app: app)
+        optionsBar.buttons["Fine"].tap()
+        XCTAssertTrue(optionsBar.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(timer.exists)
+        scrollControlIntoView(savedReps, in: app)
+        XCTAssertEqual(savedReps.value as? String, "6")
+        app.navigationBars["Allenamento"].buttons.firstMatch.tap()
+        XCTAssertTrue(savedRows.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(savedRows.count, 1)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "2 serie svolte")).firstMatch.exists)
     }
 
 

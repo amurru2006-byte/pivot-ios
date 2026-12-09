@@ -14,7 +14,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       UI_CASES: >-
-        TrainingUXInteractionTests/testSecondDayDoesNotStartBeforeClosingTheExistingSession
+        TrainingUXInteractionTests/testRetroactiveWorkoutPreservesResultsWithoutStartingATimer
     defaults:
       run:
         shell: bash
@@ -38,7 +38,7 @@ jobs:
             "CODE_SIGN_ENTITLEMENTS=$PWD/Scripts/simulator-keychain.entitlements" build-for-testing
           find build/Block2Simulator/Build/Products -maxdepth 1 -name '*.xctestrun' -type f > build/block2-ui/xctestrun.txt
           test "$(wc -l < build/block2-ui/xctestrun.txt)" -eq 1
-      - name: Prevent overlapping sessions on different training days
+      - name: Record a past workout and add one missing set without timers
         run: |
           IFS=' ' read -r -a cases <<< "$UI_CASES"
           selectors=()
