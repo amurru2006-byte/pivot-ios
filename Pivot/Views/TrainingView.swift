@@ -429,16 +429,32 @@ private struct RetroactiveWorkoutEditor: View {
             }
         }
         let now = Date()
+
         _draft = State(initialValue: blank)
+        #if DEBUG && targetEnvironment(simulator)
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("--interaction-test"), args.contains("--retroactive-recording-test") {
+            // Fixed-offset synthetic inputs let the UI test exercise form submission
+            // and history independently of the system date-picker interaction.
+            _from = State(initialValue: now.addingTimeInterval(-86_400))
+            _to = State(initialValue: now.addingTimeInterval(-84_600))
+        } else {
+            _from = State(initialValue: now)
+            _to = State(initialValue: now)
+        }
+        #else
         _from = State(initialValue: now)
         _to = State(initialValue: now)
+        #endif
     }
 
     var body: some View {
         Form {
             Section("Quando l’hai svolto?") {
                 DatePicker("Inizio effettivo", selection: $from, in: ...Date())
+                    .accessibilityIdentifier("retroactive-workout-start")
                 DatePicker("Fine effettiva", selection: $to, in: ...Date())
+                    .accessibilityIdentifier("retroactive-workout-end")
                 Text("Inserisci gli orari reali. Non partiranno timer e la seduta non influirà sulle stime.")
             }.disabled(saved || saving)
             if let error { Text(error).foregroundStyle(PivotTheme.amber) }
@@ -484,9 +500,11 @@ private struct RetroactiveWorkoutEditor: View {
                 } else if !(exercise.separateSides == true && set.prescription != nil) {
                     if set.showsStandardLoadField(exercise) {
                         DecimalField(title: "Carico", unit: "kg", value: $draft.exercises[ei].sets[si].kg)
+                            .accessibilityIdentifier("retroactive-weight-\(ei)-\(si)")
                     }
                     if set.prescription?.attemptRole == nil {
                         IntegerField(title: "Reps", value: $draft.exercises[ei].sets[si].reps)
+                            .accessibilityIdentifier("retroactive-reps-\(ei)-\(si)")
                     }
                 }
                 TrainingProgramSetEntry(set: $draft.exercises[ei].sets[si], exercise: exercise)
