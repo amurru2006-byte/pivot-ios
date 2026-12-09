@@ -469,6 +469,92 @@ final class TrainingUXInteractionTests: XCTestCase {
         screenshot("palestra-round-recovery", app: app)
     }
 
+
+    func testWorkoutFieldsAdaptToBodyweightAndTimedHolds() {
+        let app = startGym()
+        openImport(in: app); saveImport(in: app); activate(in: app)
+        tap(app.buttons["workout-day-test-a"], in: app)
+        tap(app.buttons["Inizia allenamento"], in: app)
+        let kg = app.textFields["weight-test-exercise-0"]
+        let reps = app.textFields["reps-test-exercise-0"]
+        let duration = app.textFields["seconds-test-exercise-0"]
+        scrollControlIntoView(reps, in: app)
+        XCTAssertTrue(kg.exists)
+        XCTAssertFalse(duration.exists)
+        tap(app.buttons["Impostazioni esercizio"].firstMatch, in: app)
+
+        func enable(_ label: String) {
+            let outer = app.switches[label].firstMatch
+            scrollControlIntoView(outer, in: app)
+            let inner = outer.switches.firstMatch
+            if inner.exists { tap(inner, in: app) }
+            else {
+                XCTAssertTrue(outer.isHittable)
+                outer.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5)).tap()
+            }
+            XCTAssertEqual(outer.value as? String, "1")
+        }
+
+        enable("Solo corpo libero")
+        scrollControlIntoView(reps, in: app)
+        XCTAssertTrue(kg.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(reps.exists)
+        enable("Isometria · registra secondi")
+        scrollControlIntoView(duration, in: app)
+        XCTAssertTrue(reps.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(duration.exists)
+        XCTAssertFalse(kg.exists)
+        enable("Zavorra")
+        scrollControlIntoView(duration, in: app)
+        XCTAssertTrue(duration.exists)
+        XCTAssertTrue(kg.exists)
+        XCTAssertTrue(kg.label.contains("Zavorra"))
+        screenshot("palestra-adaptive-weighted-hold", app: app)
+    }
+
+    func testPrescribedRIRDoesNotRequireRecordingActualEffort() {
+        let app = startGym(extraArguments: ["--training-program-test", "--structured-program-test"])
+        tap(app.buttons["structured-program-fixture"], in: app)
+        XCTAssertTrue(app.staticTexts["Strutturato pronto"].waitForExistence(timeout: 12))
+        tap(app.buttons["workout-day-structured-w1-day"], in: app)
+        tap(app.buttons["Inizia allenamento"], in: app)
+        let target = app.staticTexts["set-target-load-row-0"]
+        scrollControlIntoView(target, in: app)
+        XCTAssertTrue(target.label.contains("RIR 1–2"))
+        XCTAssertFalse(app.staticTexts["RPE effettivo"].exists)
+        XCTAssertFalse(app.staticTexts["oppure RIR"].exists)
+        let kg = app.textFields["weight-load-row-0"]
+        let reps = app.textFields["reps-load-row-0"]
+        let fine = app.buttons["pivot-keyboard-done"]
+        let keyboard = app.keyboards.firstMatch
+        for (field, value) in [(kg, "29"), (reps, "10")] {
+            scrollControlIntoView(field, in: app)
+            let previous = field.value as? String ?? ""
+            let numeric = previous.replacingOccurrences(of: ",", with: ".")
+            if Double(numeric) == Double(value) { continue }
+            tap(field, in: app)
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+            if Double(numeric) != nil {
+                app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count))
+            }
+            app.typeText(value)
+            XCTAssertTrue(fine.waitForExistence(timeout: 8))
+            fine.tap()
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8))
+        }
+        let done = app.buttons["set-done-load-row-0"]
+        tap(done, in: app)
+        let permission = app.alerts.firstMatch
+        if permission.waitForExistence(timeout: 2) {
+            for title in ["Allow", "Consenti"] where permission.buttons[title].exists {
+                permission.buttons[title].tap()
+                break
+            }
+        }
+        XCTAssertEqual(done.value as? String, "Fatta")
+        screenshot("palestra-rir-target-actual-effort-optional", app: app)
+    }
+
     private func assertDock(fine: XCUIElement, timer: XCUIElement, keyboard: XCUIElement,
                             file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(fine.isHittable, file: file, line: line)
