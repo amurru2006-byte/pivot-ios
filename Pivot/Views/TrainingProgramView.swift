@@ -520,9 +520,11 @@ private struct TrainingTempoEditor: View {
 struct TrainingProgramSetEntry: View {
     @Binding var set: TrainingSet
     let exercise: TrainingExercise
+    var showsEffort = true
+    var showsExecution = true
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if exercise.separateSides == true && !exercise.usesDuration && set.prescription != nil {
+            if showsExecution && exercise.separateSides == true && !exercise.usesDuration && set.prescription != nil {
                 if set.performedSide != .right { side(.left) }
                 if set.performedSide != .left { side(.right) }
                 if set.performedSide == nil {
@@ -533,15 +535,17 @@ struct TrainingProgramSetEntry: View {
                 }
                 Text("Carichi per lato, mai sommati.").font(.caption)
             }
-            HStack {
-                DecimalField(title: "RPE effettivo", unit: "", value: Binding(get: { set.actualRPE }, set: { set.actualRPE = $0; if $0 != nil { set.actualRIR = nil } }))
-                DecimalField(title: "oppure RIR", unit: "", value: Binding(get: { set.actualRIR }, set: { set.actualRIR = $0; if $0 != nil { set.actualRPE = nil } }))
+            if showsEffort {
+                HStack {
+                    DecimalField(title: "RPE effettivo", unit: "", value: Binding(get: { set.actualRPE }, set: { set.actualRPE = $0; if $0 != nil { set.actualRIR = nil } }))
+                    DecimalField(title: "oppure RIR", unit: "", value: Binding(get: { set.actualRIR }, set: { set.actualRIR = $0; if $0 != nil { set.actualRPE = nil } }))
+                }
+                if set.prescription?.sequenceGroupID != nil {
+                    Toggle("Cedimento", isOn: Binding(get: { set.reachesFailure }, set: { set.toFailure = $0 }))
+                }
+                if let warning = TrainingRecovery.message(set, exercise: exercise) { Text(warning).font(.caption).foregroundStyle(PivotTheme.amber) }
             }
-            if set.prescription?.sequenceGroupID != nil {
-                Toggle("Cedimento", isOn: Binding(get: { set.reachesFailure }, set: { set.toFailure = $0 }))
-            }
-            if let warning = TrainingRecovery.message(set, exercise: exercise) { Text(warning).font(.caption).foregroundStyle(PivotTheme.amber) }
-            if let role = set.prescription?.attemptRole {
+            if showsExecution, let role = set.prescription?.attemptRole {
                 Picker("\(role.rawValue) · esito", selection: $set.attemptOutcome) {
                     Text("Da confermare").tag(TrainingAttemptOutcome?.none)
                     Text("Riuscito").tag(TrainingAttemptOutcome?.some(.success))

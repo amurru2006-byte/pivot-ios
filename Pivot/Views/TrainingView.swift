@@ -765,7 +765,7 @@ struct TrainingSessionView: View {
         let canEnterSeries = hasStarted && session.end == nil && !session.isSuspended && log.skipped != true
         let activeSetID = canEnterSeries ? log.sets.first(where: { !$0.isResolved })?.id : nil
         let comparable = canEnterSeries ? TrainingSetEntry.previousSets(for: log, session: session, library: library) : [:]
-        let previous = canEnterSeries ? nil : library.previous(exerciseID: exercise.canonicalID, before: session.start, excluding: session.id)
+        let previous = library.previous(exerciseID: exercise.canonicalID, before: session.start, excluding: session.id)
         let hasCompletedSets = log.sets.contains(where: \.done)
         return PivotCard {
             HStack(alignment: .top, spacing: 12) {
@@ -774,7 +774,6 @@ struct TrainingSessionView: View {
                     ExerciseThumbnail(exercise: exercise).frame(width: 64, height: 64)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("\(index + 1). \(exercise.name)").font(.headline)
-                        if !exercise.variantLabel.isEmpty { Text(exercise.variantLabel).font(.caption) }
                         Text("\(exercise.prescriptionSummary) · recupero \(ActivityTiming.duration(exercise.restSeconds))")
                             .font(.caption).foregroundStyle(PivotTheme.muted)
                         Text("Cronologia e progressi").font(.caption.weight(.semibold)).foregroundStyle(PivotTheme.blue)
@@ -856,10 +855,14 @@ struct TrainingSessionView: View {
             if (exercise.prescribedSets ?? []).contains(where: { $0.targetRIR != nil || $0.targetRPE != nil }) {
                 DisclosureGroup("RIR e RPE · significato") { Text(TrainingRecovery.rirHelp); Text(TrainingRecovery.rpeHelp) }.font(.caption)
             }
-            if let previous {
-                Text("Ultima volta · " + previous.sets.filter(\.done).map { TrainingReports.performance($0, exercise: previous.exercise) }.joined(separator: " · "))
+            if canEnterSeries, !comparable.isEmpty {
+                let prior = log.sets.compactMap { comparable[$0.id] }
+                Text("Ultima volta · " + previousPerformanceSummary(prior, exercise: exercise))
                     .font(.caption).foregroundStyle(PivotTheme.blue)
-            } else if !canEnterSeries { Text("Prima registrazione: nessun carico preimpostato.").font(.caption).foregroundStyle(PivotTheme.muted) }
+            } else if !canEnterSeries, let previous {
+                Text("Ultima volta · " + previousPerformanceSummary(previous.sets.filter(\.done), exercise: previous.exercise))
+                    .font(.caption).foregroundStyle(PivotTheme.blue)
+            }
             if !hasCompletedSets {
                 DisclosureGroup("Impostazioni esercizio") {
                     Toggle("Isometria · registra secondi", isOn: Binding(get: { session.exercises[index].exercise.usesDuration }, set: { session.exercises[index].exercise.isometric = $0 }))
@@ -920,6 +923,10 @@ struct TrainingSessionView: View {
                 Text("Le note descrivono questa sessione. I promemoria restano salvati per i prossimi allenamenti.").font(.caption).foregroundStyle(PivotTheme.muted)
             }.font(.caption.weight(.semibold))
         }
+    }
+    private func previousPerformanceSummary(_ sets: [TrainingSet], exercise: TrainingExercise) -> String {
+        let details = sets.prefix(4).map { TrainingReports.performance($0, exercise: exercise) }.joined(separator: " · ")
+        return sets.count > 4 ? details + " · +\(sets.count - 4) serie" : details
     }
     private func heavySlowRound(_ round: TrainingRound, exerciseIndex: Int, exercise: TrainingExercise,
                                 comparable: [UUID: TrainingSet]) -> some View {
@@ -1019,13 +1026,8 @@ struct TrainingSessionView: View {
                         .font(.caption).foregroundStyle(PivotTheme.muted)
                         .accessibilityIdentifier("set-target-\(exercise.id)-\(setIndex)")
                 }
-                if let previous {
-                    Text("Ultima volta · \(TrainingReports.performance(previous, exercise: exercise))")
-                        .font(.caption).foregroundStyle(PivotTheme.blue)
-                        .accessibilityIdentifier("set-previous-\(exercise.id)-\(setIndex)")
-                }
-                if set.prescription != nil {
-                    TrainingProgramSetEntry(set: $session.exercises[exerciseIndex].sets[setIndex], exercise: exercise)
+                if set.prescription != nil && (set.prescription?.attemptRole != nil || (exercise.separateSides == true && !exercise.usesDuration)) {
+                    TrainingProgramSetEntry(set: $session.exercises[exerciseIndex].sets[setIndex], exercise: exercise, showsEffort: false)
                         .disabled(!hasStarted || store.locked || store.isRestoring || set.isResolved || historicalEdit)
                 }
                 if setIndex == 0, let suggestion = exercise.progressionRule?.suggestion(for: session.exercises[exerciseIndex]) {
@@ -1034,14 +1036,6 @@ struct TrainingSessionView: View {
                 setFields(exerciseIndex: exerciseIndex, setIndex: setIndex, exercise: exercise, set: set, showsCompletion: !roundComponent)
                 if isActive && !store.locked && !finishing {
                     quickSetEntry(exerciseIndex: exerciseIndex, setIndex: setIndex, target: target, previous: previous)
-                }
-                if let note = set.note, !note.isEmpty {
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Image(systemName: "note.text").accessibilityHidden(true)
-                        Text(note).lineLimit(2)
-                            .accessibilityIdentifier("set-note-\(exercise.id)-\(setIndex)")
-                    }
-                    .font(.caption).foregroundStyle(PivotTheme.muted)
                 }
                 if let record {
                     recordDetails(record, set: set, exercise: exercise)
@@ -1218,11 +1212,10 @@ struct TrainingSessionView: View {
                             .textInputAutocapitalization(.characters)
                     }
                 }
-                if set.prescription == nil || set.isResolved {
-                    Section("Sforzo effettivo · opzionale") {
-                        TrainingProgramSetEntry(set: $session.exercises[exerciseIndex].sets[setIndex], exercise: exercise)
-                            .disabled(!hasStarted || store.locked || store.isRestoring || historicalEdit)
-                    }
+                Section("Sforzo effettivo · opzionale") {
+                    TrainingProgramSetEntry(set: $session.exercises[exerciseIndex].sets[setIndex], exercise: exercise,
+                                            showsExecution: historicalEdit && !set.isResolved)
+                        .disabled(!hasStarted || store.locked || store.isRestoring)
                 }
                 Section("Recupero · \(TrainingRecovery.normal(set, exercise: exercise)) s") {
                     IntegerField(title: "Secondi · 0 = nessuna pausa",
