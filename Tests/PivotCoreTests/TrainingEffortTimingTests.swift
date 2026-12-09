@@ -21,11 +21,17 @@ final class TrainingEffortTimingTests: XCTestCase {
         XCTAssertEqual(s.exercises[0].sets[1].effortTiming?.lateSeconds,12);XCTAssertNil(s.effortWindow)
         XCTAssertEqual(s.exercises[0].sets[1].effortTiming?.estimatedSeconds,window.estimatedSeconds)
     }
-    func testAlarmDismissalDoesNotAlterClockAndExplicitResetExcludesLearning() throws {
-        var s=session();TrainingCompletion.toggle(in:&s,exerciseIndex:0,setIndex:0,now:now)
-        let previous=try XCTUnwrap(s.effortWindow);XCTAssertEqual(previous,s.effortWindow)
-        s.rest?.resetCountdown(now:now.addingTimeInterval(10));TrainingEffortTiming.restChanged(in:&s)
-        XCTAssertFalse(s.effortWindow?.eligibleForLearning ?? true);XCTAssertEqual(s.effortWindow?.readyAt,s.rest?.deadline)
+    func testResetMovesActualCountdownWithoutMovingNominalClock() throws {
+        var value = session()
+        XCTAssertEqual(TrainingCompletion.toggle(in: &value, exerciseIndex: 0, setIndex: 0, now: now), .performed)
+        let previous = try XCTUnwrap(value.effortWindow)
+        let resetAt = now.addingTimeInterval(10)
+        TrainingRecovery.reset(in: &value, now: resetAt)
+        XCTAssertFalse(value.effortWindow?.eligibleForLearning ?? true)
+        XCTAssertEqual(value.effortWindow?.readyAt, previous.readyAt)
+        XCTAssertEqual(value.rest?.deadline, previous.readyAt.addingTimeInterval(10))
+        XCTAssertEqual(value.effortWindow?.recoveryChanges?.last?.occurredAt, resetAt)
+        XCTAssertEqual(value.effortWindow?.recoveryChanges?.last?.kind, .reset)
     }
     func testLearningUsesConsistentSamplesAndRejectsTenMinuteOutlier() throws {
         var library=TrainingLibrary()
