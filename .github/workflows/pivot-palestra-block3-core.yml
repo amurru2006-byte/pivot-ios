@@ -5,6 +5,9 @@ on:
     paths:
       - 'Core/TrainingDurationForecast.swift'
       - 'Core/TrainingDurationPrediction.swift'
+      - 'Core/TrainingCalendarLink.swift'
+      - 'Core/Models.swift'
+      - 'Tests/PivotCoreTests/TrainingCalendarLinkTests.swift'
       - 'Pivot/Views/Training*View.swift'
       - 'Tests/PivotCoreTests/TrainingDurationForecastTests.swift'
       - 'UITests/TrainingUXInteractionTests.swift'
@@ -25,7 +28,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          swift test --filter 'TrainingDurationForecastTests|TrainingDurationEstimateTests|TrainingDurationPredictionTests' 2>&1 | tee forecast-core.log
+          swift test --filter 'TrainingDurationForecastTests|TrainingDurationEstimateTests|TrainingDurationPredictionTests|TrainingCalendarLinkTests' 2>&1 | tee forecast-core.log
           grep -Eq 'Executed ([6-9]|[1-9][0-9]+) tests?, with 0 failures' forecast-core.log
       - name: Compile Pivot for iPhone Simulator
         shell: bash

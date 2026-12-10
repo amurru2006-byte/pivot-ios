@@ -142,6 +142,8 @@ struct EventRecord: Codable, Identifiable {
     var calendarTimingNeedsConfirmation: Bool? = nil
     // Optional provenance: deleting a workout must not erase independent diary data.
     var trainingSessionID: UUID? = nil
+    // Planned association (different from the workout actually recorded).
+    var plannedTraining: TrainingCalendarLink? = nil
     var followedMeal: Bool? = nil
     var reflection: ActivityReflection? = nil
     var study: StudySession? = nil

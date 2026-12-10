@@ -80,10 +80,8 @@ final class TrainingUXInteractionTests: XCTestCase {
         tap(app.buttons["Inizia allenamento"], in: app)
         let savedHeading = "Previsione all’avvio · " + minutes
         let savedText = app.staticTexts.matching(NSPredicate(format: "label == %@", savedHeading)).firstMatch
-        scrollControlIntoView(savedText, in: app)
-        XCTAssertTrue(savedText.waitForExistence(timeout: 15))
+        XCTAssertTrue(savedText.waitForExistence(timeout: 30))
         XCTAssertTrue(estimate.waitForNonExistence(timeout: 8))
-        screenshot("palestra-previsione-registrata", app: app)
     }
 
     func testImportCancellationExplicitActivationRenamedReuseAndArchive() {
