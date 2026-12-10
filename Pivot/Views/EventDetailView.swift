@@ -543,6 +543,8 @@ struct EventDetailView: View {
         record.snapshot = event
         var saved = record
         let stored = store.record(for: event)
+        // The nested Palestra screen can save a link after the activity editor was opened.
+        saved.plannedTraining = stored.plannedTraining
         if saved.actualStart != stored.actualStart || saved.actualEnd != stored.actualEnd || saved.activeMinutes != stored.activeMinutes || saved.status != stored.status {
             saved.trainingSessionID = nil
         } else {

@@ -592,6 +592,7 @@ private struct TrainingCalendarAssociationCard: View {
     @EnvironmentObject private var store: PivotStore
     let event: CalendarItem
     @State private var selectedDayID: String?
+    @State private var choosingDay = false
     @State private var pendingLink: TrainingCalendarLink?
     @State private var message: String?
 
@@ -611,14 +612,22 @@ private struct TrainingCalendarAssociationCard: View {
                     Text("Quale allenamento vuoi fare?").accessibilityIdentifier("calendar-training-question")
                 }
                 if plan.orderedDays.count > 1 {
-                    Menu {
+                    DisclosureGroup("Scegli giornata", isExpanded: $choosingDay) {
                         ForEach(plan.orderedDays) { day in
-                            Button(day.name) { selectedDayID = day.id }
-                                .accessibilityIdentifier("calendar-training-day-\(day.id)")
+                            Button {
+                                selectedDayID = day.id
+                                choosingDay = false
+                            } label: {
+                                Label(day.name, systemImage: selectedDayID == day.id ? "checkmark.circle.fill" : "dumbbell")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.vertical, 8)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(PivotSecondaryButton())
+                            .accessibilityIdentifier("calendar-training-day-\(day.id)")
                         }
-                    } label: {
-                        Label("Scegli giornata", systemImage: "list.bullet")
-                    }.accessibilityIdentifier("calendar-training-day-picker")
+                    }
+                    .accessibilityIdentifier("calendar-training-day-picker")
                 }
                 if case .linked(let link) = selection, let day = plan.orderedDays.first(where: { $0.id == link.dayID }) {
                     Text(plan.payload.name + " · " + day.name)

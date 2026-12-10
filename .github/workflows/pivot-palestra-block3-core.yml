@@ -9,6 +9,7 @@ on:
       - 'Core/Models.swift'
       - 'Tests/PivotCoreTests/TrainingCalendarLinkTests.swift'
       - 'Pivot/Views/Training*View.swift'
+      - 'Pivot/Views/EventDetailView.swift'
       - 'Tests/PivotCoreTests/TrainingDurationForecastTests.swift'
       - 'UITests/TrainingUXInteractionTests.swift'
       - '.github/workflows/pivot-palestra-block3-core.yml'
@@ -54,6 +55,7 @@ jobs:
           run_ui() {
             xcodebuild test-without-building -xctestrun "$xctestrun" \
               -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
+              -test-timeouts-enabled YES -maximum-test-execution-time-allowance 360 \
               -only-testing:PivotUITests/TrainingUXInteractionTests/testNewWorkoutShowsAndFreezesAnExerciseBasedForecast \
               -only-testing:PivotUITests/TrainingUXInteractionTests/testCalendarWorkoutAsksForDayAndRequiresLocalConfirmation \
               -resultBundlePath "build/$1.xcresult" 2>&1 | tee build/block3/forecast-ui.log
