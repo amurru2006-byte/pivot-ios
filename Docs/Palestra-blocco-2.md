@@ -27,7 +27,7 @@ Base congelata: `134f907b505831df5585422d9d51ada99af53c15`, collaudo #13. Nessun
 
 ### Verifiche ancora aperte
 
-1. Chiudere la verifica mirata dei campi adattivi. Il risultato cumulativo resta 8/9 e va riportato separatamente.
+1. I nove percorsi risultano superati su due run dello stesso codice applicativo: 8/9 nello stesso collaudo, più [campi adattivi nella ripetizione mirata](https://github.com/amurru2006-byte/pivot-ios/actions/runs/48428070579). In quest’ultima i log confermano 1.227 Core, compilazione, isometria e zavorra; la run risulta rossa per il timeout del caricamento dell’artefatto. Nessun artefatto del test mirato disponibile; non è un 9/9 in una sola run.
 2. Su iPhone, usando una build privata solo se autorizzata: aprire una seduta sintetica, registrare una serie, bloccare e riaprire lo schermo. Controllare Live Activity e Dynamic Island, avanzamento prima della scadenza nominale, stop del suono senza alterare la misurazione, sospensione e chiusura senza allarmi residui.
 3. Nella stessa build, separatamente e con soli dati sintetici, esportare un backup cifrato. Verificare che una password errata non sostituisca i dati, poi ripristinare con quella corretta e riaprire l’app. Controllare carichi, reps, sessione sospesa e retroattiva, note, prescrizione originale e assenza di timer inventati. Il test Core prova il formato, non l’intera interazione con Files e Keychain.
 4. Le indicazioni esplicite di recupero interno possono comparire come note di componente; non sono convertite in un countdown interno automatico. I recuperi nominali di riga non avviano un timer prima della conferma del round.
