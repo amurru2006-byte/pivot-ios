@@ -102,6 +102,17 @@ struct TrainingView: View {
     var body: some View {
         PivotScreen {
             PivotHeader(title: "Il tuo allenamento", subtitle: "La scheda del personal, i tuoi carichi, i tuoi progressi.")
+            #if DEBUG && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("--interaction-test"),
+               ProcessInfo.processInfo.arguments.contains("--training-calendar-link-test") {
+                Button("Prepara evento e scheda TEST") { installCalendarLinkFixture() }
+                    .accessibilityIdentifier("calendar-training-fixture")
+                if let testCalendarEvent { TrainingCalendarAssociationCard(event: testCalendarEvent) }
+            }
+            #endif
+            if let event {
+                TrainingCalendarAssociationCard(event: event)
+            }
             if !library.plans.isEmpty { TrainingProgramSelector() }
             if let plan = library.activePlan, !plan.orderedDays.isEmpty {
                 Menu {
@@ -125,17 +136,6 @@ struct TrainingView: View {
             if !library.plans.isEmpty || !library.sessions.isEmpty {
                 NavigationLink("Aggiorna guide tecniche da patch") { TrainingGuidePatchView() }
                     .buttonStyle(PivotSecondaryButton()).accessibilityIdentifier("training-guide-patch")
-            }
-            #if DEBUG && targetEnvironment(simulator)
-            if ProcessInfo.processInfo.arguments.contains("--interaction-test"),
-               ProcessInfo.processInfo.arguments.contains("--training-calendar-link-test") {
-                Button("Prepara evento e scheda TEST") { installCalendarLinkFixture() }
-                    .accessibilityIdentifier("calendar-training-fixture")
-                if let testCalendarEvent { TrainingCalendarAssociationCard(event: testCalendarEvent) }
-            }
-            #endif
-            if let event {
-                TrainingCalendarAssociationCard(event: event)
             }
             if let plan = library.activePlan {
                 PivotCard(tint: PivotTheme.accent) {
@@ -602,6 +602,11 @@ private struct TrainingCalendarAssociationCard: View {
         TrainingCalendarLink.resolve(event: event, library: library, existing: record?.plannedTraining, selectedDayID: selectedDayID)
     }
 
+    private var selectionNeedsDay: Bool {
+        if case .choose = selection { return true }
+        return false
+    }
+
     var body: some View {
         PivotCard {
             Label(event.title, systemImage: "calendar").font(.subheadline.weight(.semibold))
@@ -611,8 +616,8 @@ private struct TrainingCalendarAssociationCard: View {
                 if case .choose = selection {
                     Text("Quale allenamento vuoi fare?").accessibilityIdentifier("calendar-training-question")
                 }
-                if plan.orderedDays.count > 1 {
-                    DisclosureGroup("Scegli giornata", isExpanded: $choosingDay) {
+                if plan.orderedDays.count > 1 && (selectionNeedsDay || choosingDay) {
+                    VStack(alignment: .leading, spacing: 6) {
                         ForEach(plan.orderedDays) { day in
                             Button {
                                 selectedDayID = day.id
@@ -627,9 +632,11 @@ private struct TrainingCalendarAssociationCard: View {
                             .accessibilityIdentifier("calendar-training-day-\(day.id)")
                         }
                     }
-                    .accessibilityIdentifier("calendar-training-day-picker")
+                } else if plan.orderedDays.count > 1 {
+                    Button("Cambia giornata") { choosingDay = true }
+                        .buttonStyle(PivotSecondaryButton())
                 }
-                if case .linked(let link) = selection, let day = plan.orderedDays.first(where: { $0.id == link.dayID }) {
+                if !choosingDay, case .linked(let link) = selection, let day = plan.orderedDays.first(where: { $0.id == link.dayID }) {
                     Text(plan.payload.name + " · " + day.name)
                         .accessibilityIdentifier("calendar-training-selection")
                     if let week = plan.program?.weeks.first(where: { $0.id == link.weekID }) {

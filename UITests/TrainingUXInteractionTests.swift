@@ -65,8 +65,6 @@ final class TrainingUXInteractionTests: XCTestCase {
         tap(app.buttons["calendar-training-fixture"], in: app)
         let question = app.staticTexts["calendar-training-question"]
         XCTAssertTrue(question.waitForExistence(timeout: 20))
-        let picker = app.buttons.matching(NSPredicate(format: "label == %@", "Scegli giornata")).firstMatch
-        tap(picker, in: app)
         let choice = app.buttons["calendar-training-day-fixture-link-b"]
         XCTAssertTrue(choice.waitForExistence(timeout: 8))
         tap(choice, in: app)

@@ -54,6 +54,13 @@ final class TrainingCalendarLinkTests: XCTestCase {
         guard case .linked(let link) = TrainingCalendarLink.resolve(event: item, library: plan, existing: nil, selectedDayID: "day-2") else {
             return XCTFail("Expected chosen candidate")
         }
+        var moved = item
+        moved.start = item.start.addingTimeInterval(7200)
+        moved.end = item.end.addingTimeInterval(7200)
+        XCTAssertEqual(TrainingCalendarLink.resolve(event: moved, library: plan, existing: link), .linked(link))
+        var detached = moved
+        detached.id = "different-event-key"
+        XCTAssertEqual(TrainingCalendarLink.resolve(event: detached, library: plan, existing: link), .choose(["day-1", "day-2"]))
         item.occurrenceAnchor = item.start.addingTimeInterval(7 * 86400)
         XCTAssertEqual(TrainingCalendarLink.resolve(event: item, library: plan, existing: link), .choose(["day-1", "day-2"]))
         XCTAssertNil(TrainingCalendarLink.saving(link, event: item, library: plan, existing: nil, confirmed: true))

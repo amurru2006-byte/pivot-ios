@@ -144,6 +144,22 @@ final class TrainingDurationPredictionTests: XCTestCase {
         value.start = now; value.exercises[0].sets[0].restSeconds = 180
         XCTAssertNil(value.durationPrediction?.actualMinutes(for: value))
     }
+    func testInterruptedAndLateSetsAreKeptButNotUsedToScoreTheForecast() throws {
+        let plan = self.plan
+        var value = TrainingLibrary().makeSession(plan: plan, day: plan.payload.days[0], eventID: nil, now: now)
+        value.durationPrediction = try prediction(plan, session: value)
+        value.end = now.addingTimeInterval(3600)
+        value.exercises[0].sets[0].kg = 50; value.exercises[0].sets[0].reps = 6; value.exercises[0].sets[0].done = true
+        XCTAssertEqual(value.durationPrediction?.actualMinutes(for: value), 60)
+        value.interruptions = [.init(startedAt: now.addingTimeInterval(60), endedAt: now.addingTimeInterval(120))]
+        XCTAssertNil(value.durationPrediction?.actualMinutes(for: value))
+        value.interruptions = nil
+        value.exercises[0].sets[0].recordedLate = true
+        XCTAssertNil(value.durationPrediction?.actualMinutes(for: value))
+        XCTAssertEqual(value.exercises[0].sets[0].reps, 6)
+        XCTAssertNotNil(value.end)
+    }
+
     func testLegacyWorkoutsDoNotAcquireInventedPredictionQuality() {
         let value = sample(plan, minutes: 75, age: 1)
         let quality = TrainingPredictionQuality.make([value])

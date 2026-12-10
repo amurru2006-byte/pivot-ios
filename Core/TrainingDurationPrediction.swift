@@ -83,6 +83,7 @@ struct TrainingDurationPrediction: Codable, Equatable {
     func actualMinutes(for session: TrainingSession) -> Double? {
         guard isValid, !sampleIDs.contains(session.id), session.durationExcluded != true,
               session.wasAbandoned != true, session.retroactiveRecordedAt == nil,
+              session.interruptions?.isEmpty ?? true,
               session.start == originalStart, session.phase == phase,
               workload == TrainingDurationWorkload.make(session),
               let end = session.end, end.timeIntervalSinceReferenceDate.isFinite, end > session.start,
@@ -91,7 +92,9 @@ struct TrainingDurationPrediction: Codable, Equatable {
                   let required = TrainingSetTemplate.markingOrigins(log.sets, prescribedWorkingSets: log.exercise.sets)
                       .filter { $0.isAdditional != true && $0.resolvedKind != .warmup }
                   return log.skipped != true && required.count == log.exercise.sets
-                      && log.sets.allSatisfy { $0.done && $0.canComplete(log.exercise) }
+                      && log.sets.allSatisfy {
+                          $0.done && $0.canComplete(log.exercise) && $0.recordedLate != true && $0.retroactiveRecordedAt == nil
+                      }
               }) else { return nil }
         return end.timeIntervalSince(session.start) / 60
     }
