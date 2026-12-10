@@ -1,0 +1,26 @@
+name: Pivot Palestra Block 3 Core
+on:
+  push:
+    branches: ['codex/pivot-palestra-block3-forecast']
+    paths:
+      - 'Core/TrainingDurationForecast.swift'
+      - 'Tests/PivotCoreTests/TrainingDurationForecastTests.swift'
+      - '.github/workflows/pivot-palestra-block3-core.yml'
+permissions:
+  contents: read
+jobs:
+  forecast-core:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run exact local forecast tests
+        shell: bash
+        run: |
+          set -o pipefail
+          swift test --filter TrainingDurationForecastTests 2>&1 | tee forecast-core.log
+          grep -Eq 'Executed [4-9][0-9]* tests?, with 0 failures' forecast-core.log
