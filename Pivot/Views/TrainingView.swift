@@ -71,6 +71,14 @@ struct TrainingView: View {
     @State private var reportURL: URL?
     @State private var showingReport = false
     var library: TrainingLibrary { store.data.training ?? TrainingLibrary() }
+
+    private func trainingEvent(for day: TrainingDay) -> CalendarItem? {
+        guard let event else { return nil }
+        let existing = store.data.records[event.id]?.plannedTraining
+        guard case .linked(let link) = TrainingCalendarLink.resolve(event: event, library: library, existing: existing),
+              link.dayID == day.id else { return nil }
+        return event
+    }
     var body: some View {
         PivotScreen {
             PivotHeader(title: "Il tuo allenamento", subtitle: "La scheda del personal, i tuoi carichi, i tuoi progressi.")
@@ -98,7 +106,9 @@ struct TrainingView: View {
                 NavigationLink("Aggiorna guide tecniche da patch") { TrainingGuidePatchView() }
                     .buttonStyle(PivotSecondaryButton()).accessibilityIdentifier("training-guide-patch")
             }
-            if let event { Label(event.title, systemImage: "calendar").font(.subheadline) }
+            if let event {
+                TrainingCalendarAssociationCard(event: event)
+            }
             if let plan = library.activePlan {
                 PivotCard(tint: PivotTheme.accent) {
                     Label(plan.program == nil ? "Scheda legacy attiva · V1" : "Programma attivo · V2", systemImage: "doc.richtext").font(.caption).foregroundStyle(PivotTheme.accent)
@@ -317,7 +327,8 @@ struct TrainingView: View {
                 case .day(let planID, let dayID):
                     if let plan = library.activePlan, plan.id == planID,
                        let day = plan.payload.days.first(where: { $0.id == dayID }) {
-                        TrainingSessionView(plan: plan, day: day, library: library, event: event)
+                        TrainingSessionView(plan: plan, day: day, library: library,
+                                            event: trainingEvent(for: day))
                             .id("\(plan.id)-\(plan.selectedWeekID ?? "legacy")-\(day.id)")
                     } else {
                         EmptyCard(title: "Il programma attivo è cambiato", message: "Torna in Palestra e apri una giornata del programma attivo. Gli allenamenti già iniziati restano nello storico.", icon: "arrow.triangle.2.circlepath")
@@ -545,6 +556,84 @@ private struct RetroactiveWorkoutEditor: View {
             saved = true
             error = await store.flushWorkoutChanges() ? nil : "L’allenamento è in memoria, ma il salvataggio su disco non è confermato. Tieni Pivot aperto e riprova il salvataggio nelle Impostazioni."
         } catch { self.error = error.localizedDescription }
+    }
+}
+
+
+private struct TrainingCalendarAssociationCard: View {
+    @EnvironmentObject private var store: PivotStore
+    let event: CalendarItem
+    @State private var selectedDayID: String?
+    @State private var pendingLink: TrainingCalendarLink?
+    @State private var message: String?
+
+    private var library: TrainingLibrary { store.data.training ?? .init() }
+    private var record: EventRecord? { store.data.records[event.id] }
+    private var selection: TrainingCalendarLink.Resolution {
+        TrainingCalendarLink.resolve(event: event, library: library, existing: record?.plannedTraining, selectedDayID: selectedDayID)
+    }
+
+    var body: some View {
+        PivotCard {
+            Label(event.title, systemImage: "calendar").font(.subheadline.weight(.semibold))
+            Text(PivotDate.shortDate(event.start) + " · " + event.agendaStart(on: event.start))
+                .font(.caption).foregroundStyle(PivotTheme.muted)
+            if let plan = library.activePlan {
+                if case .choose = selection {
+                    Text("Quale allenamento vuoi fare?").accessibilityIdentifier("calendar-training-question")
+                }
+                if plan.orderedDays.count > 1 {
+                    Menu {
+                        ForEach(plan.orderedDays) { day in
+                            Button(day.name) { selectedDayID = day.id }
+                                .accessibilityIdentifier("calendar-training-day-\(day.id)")
+                        }
+                    } label: {
+                        Label("Scegli giornata", systemImage: "list.bullet")
+                    }.accessibilityIdentifier("calendar-training-day-picker")
+                }
+                if case .linked(let link) = selection, let day = plan.orderedDays.first(where: { $0.id == link.dayID }) {
+                    Text(plan.payload.name + " · " + day.name)
+                        .accessibilityIdentifier("calendar-training-selection")
+                    if let week = plan.program?.weeks.first(where: { $0.id == link.weekID }) {
+                        Text("Settimana \(week.number)").font(.caption)
+                    }
+                    TrainingDurationForecastView(session: library.makeSession(plan: plan, day: day, eventID: event.id), event: event)
+                    let rule = EventRule.effective(for: event, data: store.data)
+                    Text(rule.travelConfirmed
+                         ? "Tragitto confermato: \(rule.travelBeforeMinutes) min andata, \(rule.travelAfterMinutes) min ritorno"
+                         : "Tragitto non confermato").font(.caption)
+                    Text("Preparazione fuori dalla seduta e margine: non impostati").font(.caption)
+                    if record?.plannedTraining == link {
+                        Label("Giornata collegata", systemImage: "checkmark.circle")
+                            .accessibilityIdentifier("calendar-training-confirmed")
+                    } else {
+                        Button("Collega giornata") { pendingLink = link }
+                            .buttonStyle(PivotSecondaryButton()).disabled(store.locked || store.isRestoring)
+                            .accessibilityIdentifier("calendar-training-link")
+                    }
+                }
+            }
+            if let message { Text(message).font(.caption).foregroundStyle(PivotTheme.amber) }
+        }.alert("Collegare la giornata a questo evento?", isPresented: Binding(
+            get: { pendingLink != nil }, set: { if !$0 { pendingLink = nil } }
+        )) {
+            Button("Annulla", role: .cancel) { pendingLink = nil }
+            Button("Conferma collegamento") {
+                guard let link = pendingLink else { return }
+                let saved = store.change { data in
+                    guard let next = TrainingCalendarLink.saving(link, event: event, library: data.training ?? .init(),
+                                                                 existing: data.records[event.id], confirmed: true)
+                    else { return }
+                    data.records[event.id] = next
+                }
+                message = saved && store.data.records[event.id]?.plannedTraining == link
+                    ? nil : "Collegamento non salvato. Ricontrolla programma e settimana."
+                pendingLink = nil
+            }
+        } message: {
+            Text("Il collegamento resta in Pivot. L’evento nel Calendario non viene modificato.")
+        }
     }
 }
 
