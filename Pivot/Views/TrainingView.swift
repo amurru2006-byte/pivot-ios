@@ -59,6 +59,9 @@ private struct WorkoutSetOptionsTarget: Identifiable {
 struct TrainingView: View {
     @EnvironmentObject var store: PivotStore
     var event: CalendarItem? = nil
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var testCalendarEvent: CalendarItem?
+    #endif
     @State private var importing = false
     @State private var busy = false
     @State private var pendingPlan: TrainingPlan?
@@ -71,6 +74,23 @@ struct TrainingView: View {
     @State private var reportURL: URL?
     @State private var showingReport = false
     var library: TrainingLibrary { store.data.training ?? TrainingLibrary() }
+
+    #if DEBUG && targetEnvironment(simulator)
+    private func installCalendarLinkFixture() {
+        let exercise = TrainingExercise(id: "fixture-link-press", name: "Press test", sets: 2,
+                                        reps: "8", restSeconds: 30, coachNotes: "")
+        let days = ["a", "b"].map {
+            TrainingDay(id: "fixture-link-" + $0, name: "Giornata " + $0.uppercased(), exercises: [exercise])
+        }
+        let plan = TrainingPlan(payload: .init(formatVersion: 1, name: "Scheda calendario test", days: days))
+        guard store.change({ $0.training = .init(plans: [plan], activePlanID: plan.id) }) else { return }
+        let start = Date(timeIntervalSinceReferenceDate: 820_000_000)
+        testCalendarEvent = .init(id: "fixture-training-event", eventIdentifier: "fixture-training-event",
+                                  externalIdentifier: nil, calendarIdentifier: "fixture-calendar", calendarTitle: "Test",
+                                  title: "Evento palestra test", start: start, end: start.addingTimeInterval(3600),
+                                  location: "", notes: "", colorHex: "", isAllDay: false, writable: true, kind: .workout)
+    }
+    #endif
 
     private func trainingEvent(for day: TrainingDay) -> CalendarItem? {
         guard let event else { return nil }
@@ -106,6 +126,14 @@ struct TrainingView: View {
                 NavigationLink("Aggiorna guide tecniche da patch") { TrainingGuidePatchView() }
                     .buttonStyle(PivotSecondaryButton()).accessibilityIdentifier("training-guide-patch")
             }
+            #if DEBUG && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("--interaction-test"),
+               ProcessInfo.processInfo.arguments.contains("--training-calendar-link-test") {
+                Button("Prepara evento e scheda TEST") { installCalendarLinkFixture() }
+                    .accessibilityIdentifier("calendar-training-fixture")
+                if let testCalendarEvent { TrainingCalendarAssociationCard(event: testCalendarEvent) }
+            }
+            #endif
             if let event {
                 TrainingCalendarAssociationCard(event: event)
             }
@@ -596,7 +624,7 @@ private struct TrainingCalendarAssociationCard: View {
                     Text(plan.payload.name + " · " + day.name)
                         .accessibilityIdentifier("calendar-training-selection")
                     if let week = plan.program?.weeks.first(where: { $0.id == link.weekID }) {
-                        Text("Settimana \(week.number)").font(.caption)
+                        Text("Settimana \(week.weekNumber)").font(.caption)
                     }
                     TrainingDurationForecastView(session: library.makeSession(plan: plan, day: day, eventID: event.id), event: event)
                     let rule = EventRule.effective(for: event, data: store.data)

@@ -60,6 +60,34 @@ final class TrainingUXInteractionTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Importazione"].waitForNonExistence(timeout: 15))
     }
 
+    func testCalendarWorkoutAsksForDayAndRequiresLocalConfirmation() {
+        let app = startGym(extraArguments: ["--training-calendar-link-test"])
+        tap(app.buttons["calendar-training-fixture"], in: app)
+        let question = app.staticTexts["calendar-training-question"]
+        XCTAssertTrue(question.waitForExistence(timeout: 20))
+        let picker = app.buttons["calendar-training-day-picker"]
+        tap(picker, in: app)
+        let choice = app.buttons["calendar-training-day-fixture-link-b"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 8))
+        choice.tap()
+        let selection = app.staticTexts["calendar-training-selection"]
+        XCTAssertTrue(selection.waitForExistence(timeout: 12))
+        XCTAssertTrue(selection.label.contains("Giornata B"))
+
+        let link = app.buttons["calendar-training-link"]
+        let confirmed = app.descendants(matching: .any)["calendar-training-confirmed"].firstMatch
+        tap(link, in: app)
+        let cancel = app.alerts.buttons["Annulla"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 8))
+        cancel.tap()
+        XCTAssertFalse(confirmed.exists)
+        tap(link, in: app)
+        let confirm = app.alerts.buttons["Conferma collegamento"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+        confirm.tap()
+        XCTAssertTrue(confirmed.waitForExistence(timeout: 15))
+    }
+
     func testNewWorkoutShowsAndFreezesAnExerciseBasedForecast() {
         let app = startGym(extraArguments: ["--training-program-test", "--structured-program-test"])
         tap(app.buttons["structured-program-fixture"], in: app)
