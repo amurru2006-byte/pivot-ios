@@ -48,9 +48,23 @@ jobs:
           set -o pipefail
           xctestrun="$(find build/Block3Simulator/Build/Products -maxdepth 1 -name '*.xctestrun' -type f -print -quit)"
           test -n "$xctestrun"
-          xcodebuild test-without-building -xctestrun "$xctestrun" \
-            -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
-            -only-testing:PivotUITests/TrainingUXInteractionTests/testNewWorkoutShowsAndFreezesAnExerciseBasedForecast \
-            -resultBundlePath build/Block3Forecast.xcresult 2>&1 | tee build/block3/forecast-ui.log
+          run_ui() {
+            xcodebuild test-without-building -xctestrun "$xctestrun" \
+              -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
+              -only-testing:PivotUITests/TrainingUXInteractionTests/testNewWorkoutShowsAndFreezesAnExerciseBasedForecast \
+              -resultBundlePath "build/$1.xcresult" 2>&1 | tee build/block3/forecast-ui.log
+          }
+          if run_ui Block3Forecast; then
+            :
+          else
+            code=$?
+            if grep -Fq 'Timed out waiting for AX loaded notification' build/block3/forecast-ui.log &&
+               ! grep -Eq 'Test Case |Test Suite ' build/block3/forecast-ui.log; then
+              mv build/block3/forecast-ui.log build/block3/forecast-startup.log
+              run_ui Block3ForecastRetry
+            else
+              exit "$code"
+            fi
+          fi
           grep -Eq 'testNewWorkoutShowsAndFreezesAnExerciseBasedForecast.* passed' build/block3/forecast-ui.log
           grep -Eq '^\*\* TEST (EXECUTE )?SUCCEEDED \*\*$' build/block3/forecast-ui.log

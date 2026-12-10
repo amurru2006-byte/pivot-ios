@@ -61,9 +61,10 @@ final class TrainingUXInteractionTests: XCTestCase {
     }
 
     func testNewWorkoutShowsAndFreezesAnExerciseBasedForecast() {
-        let app = startGym()
-        openImport(in: app); saveImport(in: app); activate(in: app)
-        tap(app.buttons["workout-day-test-a"], in: app)
+        let app = startGym(extraArguments: ["--training-program-test", "--structured-program-test"])
+        tap(app.buttons["structured-program-fixture"], in: app)
+        XCTAssertTrue(app.staticTexts["Strutturato pronto"].waitForExistence(timeout: 20))
+        tap(app.buttons["workout-day-structured-w1-day"], in: app)
         let estimate = app.staticTexts["training-duration-prediction"]
         scrollControlIntoView(estimate, in: app)
         XCTAssertTrue(estimate.waitForExistence(timeout: 20))
