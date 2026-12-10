@@ -44,6 +44,7 @@ struct TrainingDurationPrediction: Codable, Equatable {
     var timeBand: TrainingDurationTimeBand?
     var phase: TrainingPhase?
     var workload: [TrainingDurationWorkload]
+    var exerciseForecast: TrainingDurationForecast.Estimate? = nil
 
     static func capture(_ estimate: TrainingDurationEstimate, session: TrainingSession, now: Date) -> Self? {
         let stats = estimate.statistics
@@ -54,6 +55,15 @@ struct TrainingDurationPrediction: Codable, Equatable {
         return value.isValid && session.end == nil && abs(now.timeIntervalSince(session.start)) <= 60
             && !estimate.sampleIDs.contains(session.id) ? value : nil
     }
+    static func captureForecast(_ estimate: TrainingDurationForecast.Estimate, session: TrainingSession, now: Date) -> Self? {
+        guard estimate.isValidForSession else { return nil }
+        let value = Self(capturedAt: now, originalStart: session.start, expectedMinutes: estimate.minutes,
+                         lowerMinutes: estimate.lowerMinutes, upperMinutes: estimate.upperMinutes,
+                         sampleIDs: [], timeBand: nil, phase: session.phase,
+                         workload: TrainingDurationWorkload.make(session), exerciseForecast: estimate)
+        return value.isValid && session.end == nil && abs(now.timeIntervalSince(session.start)) <= 60 ? value : nil
+    }
+
     var isValid: Bool {
         capturedAt.timeIntervalSinceReferenceDate.isFinite && originalStart.timeIntervalSinceReferenceDate.isFinite
             && abs(capturedAt.timeIntervalSince(originalStart)) <= 60
@@ -61,13 +71,18 @@ struct TrainingDurationPrediction: Codable, Equatable {
             && Set(sampleIDs).count == sampleIDs.count
             && (1...60).contains(workload.count) && Set(workload.map(\.exerciseID)).count == workload.count
             && workload.allSatisfy(\.isValid)
+            && (exerciseForecast.map { estimate in
+                estimate.isValidForSession && sampleIDs.isEmpty && timeBand == nil
+                    && expectedMinutes == estimate.minutes && lowerMinutes == estimate.lowerMinutes && upperMinutes == estimate.upperMinutes
+            } ?? true)
             && ((lowerMinutes == nil && upperMinutes == nil)
                 || (lowerMinutes.map { lower in upperMinutes.map { upper in
-                    (1...expectedMinutes).contains(lower) && (expectedMinutes...1440).contains(upper) && sampleIDs.count >= 3
+                    (1...expectedMinutes).contains(lower) && (expectedMinutes...1440).contains(upper) && (sampleIDs.count >= 3 || exerciseForecast != nil)
                 } ?? false } ?? false))
     }
     func actualMinutes(for session: TrainingSession) -> Double? {
         guard isValid, !sampleIDs.contains(session.id), session.durationExcluded != true,
+              session.wasAbandoned != true, session.retroactiveRecordedAt == nil,
               session.start == originalStart, session.phase == phase,
               workload == TrainingDurationWorkload.make(session),
               let end = session.end, end.timeIntervalSinceReferenceDate.isFinite, end > session.start,

@@ -74,4 +74,22 @@ final class TrainingDurationForecastTests: XCTestCase {
         XCTAssertEqual(estimate.margin, 20)
         XCTAssertEqual(estimate.total, estimate.work + 95)
     }
+
+    func testSnapshotPreservesUntrainedRangeWithoutChangingLegacyHistory() throws {
+        let exercise = TrainingExercise(id: "first", name: "Press", sets: 2, reps: "8", restSeconds: 30, coachNotes: "")
+        let day = TrainingDay(id: "day", name: "Test", exercises: [exercise])
+        let plan = TrainingPlan(payload: .init(formatVersion: 1, name: "Test", days: [day]))
+        let now = Date(timeIntervalSinceReferenceDate: 10_000)
+        var session = TrainingLibrary().makeSession(plan: plan, day: day, eventID: nil, now: now)
+        let estimate = try XCTUnwrap(TrainingDurationForecast.planned(session: session))
+        let prediction = try XCTUnwrap(TrainingDurationPrediction.captureForecast(estimate, session: session, now: now))
+        XCTAssertEqual(prediction.exerciseForecast, estimate)
+        XCTAssertEqual(prediction.expectedMinutes, estimate.minutes)
+        XCTAssertTrue(prediction.sampleIDs.isEmpty)
+        let stored = try JSONDecoder().decode(TrainingDurationPrediction.self, from: JSONEncoder().encode(prediction))
+        XCTAssertEqual(stored, prediction)
+        session.end = now.addingTimeInterval(600)
+        XCTAssertNil(stored.actualMinutes(for: session))
+        XCTAssertNil(TrainingDurationPrediction.captureForecast(estimate, session: session, now: now))
+    }
 }

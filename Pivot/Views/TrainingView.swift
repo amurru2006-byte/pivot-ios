@@ -1593,19 +1593,17 @@ struct TrainingSessionView: View {
         }
         starting = true
         let library = store.data.training ?? TrainingLibrary(), snapshot = session
-        let revision = store.data.updatedAt, calendarMinutes = event?.durationMinutes
+        let revision = store.data.updatedAt
         startTask = Task { @MainActor in
             defer { starting = false; startTask = nil }
-            let now = Date()
             let estimate = await Task.detached(priority: .userInitiated) {
-                TrainingDurationEstimate.make(session: snapshot, library: library, calendarMinutes: calendarMinutes,
-                                              now: now, scheduledStart: now)
+                TrainingDurationForecast.planned(session: snapshot, evidence: .init(sessions: library.sessions))
             }.value
             guard !Task.isCancelled, !store.locked, !removed, !hasStarted, openWorkoutConflicts.isEmpty else { return }
             guard revision == store.data.updatedAt else { message = "Lo storico è cambiato: ripremi Inizia allenamento."; return }
             session.start = Date()
             session.prescriptionSnapshot = fresh.prescriptionSnapshot?.captured(at: session.start)
-            session.durationPrediction = estimate.flatMap { TrainingDurationPrediction.capture($0, session: session, now: session.start) }
+            session.durationPrediction = estimate.flatMap { TrainingDurationPrediction.captureForecast($0, session: session, now: session.start) }
             hasStarted = true
             if !save(startLiveActivity: true) { hasStarted = false }
             else if !(await store.flushWorkoutChanges()) {

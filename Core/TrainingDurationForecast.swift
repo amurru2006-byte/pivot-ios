@@ -70,6 +70,17 @@ enum TrainingDurationForecast {
         let stepsUsingHistory: Int
         let stepCount: Int
         var total: Int { work + warmup + recovery + transitions + margin }
+        var minutes: Int { Self.roundMinutes(total) }
+        var lowerMinutes: Int { Self.roundMinutes(lower) }
+        var upperMinutes: Int { Self.roundMinutes(upper) }
+        private static func roundMinutes(_ seconds: Int) -> Int {
+            max(1, seconds / 60 + (seconds % 60 > 0 ? 1 : 0))
+        }
+        var isValidForSession: Bool {
+            [work, warmup, recovery, transitions, margin, lower, upper].allSatisfy { (0...86_400).contains($0) }
+                && (1...3_600).contains(stepCount) && (0...stepCount).contains(stepsUsingHistory)
+                && lower <= total && total <= upper && total > 0
+        }
     }
 
     static func work(for step: Step, evidence: Evidence) -> WorkingTime {
