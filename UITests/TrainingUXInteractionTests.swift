@@ -84,6 +84,23 @@ final class TrainingUXInteractionTests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 8))
         confirm.tap()
         XCTAssertTrue(confirmed.waitForExistence(timeout: 15))
+
+        let summary = app.staticTexts["calendar-training-buffer-summary"]
+        XCTAssertEqual(summary.label, "Margine: non impostato")
+        let extras = app.buttons["calendar-training-edit-extras"]
+        tap(extras, in: app)
+        let margin = app.switches["calendar-training-buffer-toggle"]
+        XCTAssertTrue(margin.waitForExistence(timeout: 12))
+        tap(margin, in: app)
+        XCTAssertEqual(summary.label, "Margine: 0 min")
+        XCTAssertFalse(confirmed.exists)
+        // The visible draft is not the saved link until the explicit alert is accepted.
+        tap(link, in: app)
+        XCTAssertTrue(confirm.waitForExistence(timeout: 12))
+        confirm.tap()
+        XCTAssertTrue(confirmed.waitForExistence(timeout: 15))
+        XCTAssertEqual(summary.label, "Margine: 0 min")
+        XCTAssertTrue(margin.waitForNonExistence(timeout: 8))
     }
 
     func testNewWorkoutShowsAndFreezesAnExerciseBasedForecast() {

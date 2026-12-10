@@ -655,9 +655,11 @@ private struct TrainingCalendarAssociationCard: View {
                          ?? "Preparazione prima della seduta: non impostata").font(.caption)
                     Text(extraTime.bufferMinutes.map { "Margine: \($0) min" }
                          ?? "Margine: non impostato").font(.caption)
+                        .accessibilityIdentifier("calendar-training-buffer-summary")
                     Button(editingExtraTime ? "Nascondi impostazioni" : "Imposta preparazione e margine") {
                         editingExtraTime.toggle()
                     }.buttonStyle(PivotSecondaryButton()).disabled(store.locked || store.isRestoring)
+                        .accessibilityIdentifier("calendar-training-edit-extras")
                     if editingExtraTime {
                         extraMinutesField("Preparazione", value: extraTime.preparationMinutes) { minutes in
                             var draft = extraTime
@@ -711,6 +713,7 @@ private struct TrainingCalendarAssociationCard: View {
     private func extraMinutesField(_ title: String, value: Int?, update: @escaping (Int?) -> Void) -> some View {
         VStack(alignment: .leading) {
             Toggle(title, isOn: Binding(get: { value != nil }, set: { update($0 ? 0 : nil) }))
+                .accessibilityIdentifier(title == "Margine" ? "calendar-training-buffer-toggle" : "calendar-training-preparation-toggle")
             if let value {
                 Stepper("\(title): \(value) min", value: Binding(get: { value }, set: { update($0) }), in: 0...180)
             }

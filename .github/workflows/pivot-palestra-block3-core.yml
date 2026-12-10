@@ -18,19 +18,21 @@ permissions:
 jobs:
   forecast-core:
     runs-on: macos-15-intel
-    timeout-minutes: 80
+    timeout-minutes: 90
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Run exact local forecast tests
+      - name: Run the full Core suite
         shell: bash
         run: |
           set -o pipefail
-          swift test --filter 'TrainingDurationForecastTests|TrainingDurationEstimateTests|TrainingDurationPredictionTests|TrainingCalendarLinkTests' 2>&1 | tee forecast-core.log
-          grep -Eq 'Executed ([6-9]|[1-9][0-9]+) tests?, with 0 failures' forecast-core.log
+          swift test 2>&1 | tee forecast-core.log
+          grep -Eq 'Executed [1-9][0-9]{3,} tests?, with 0 failures' forecast-core.log
+          grep -Eq 'testExtraTimeIsLocalOptionalAndSavedOnlyOnConfirmation.* passed' forecast-core.log
+          grep -Eq 'testInterruptedAndLateSetsAreKeptButNotUsedToScoreTheForecast.* passed' forecast-core.log
       - name: Compile Pivot for iPhone Simulator
         shell: bash
         run: |
