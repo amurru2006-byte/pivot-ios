@@ -593,6 +593,8 @@ private struct TrainingCalendarAssociationCard: View {
     let event: CalendarItem
     @State private var selectedDayID: String?
     @State private var choosingDay = false
+    @State private var editingExtraTime = false
+    @State private var extraTimeDraft: TrainingCalendarLink.ExtraTime?
     @State private var pendingLink: TrainingCalendarLink?
     @State private var message: String?
 
@@ -647,12 +649,34 @@ private struct TrainingCalendarAssociationCard: View {
                     Text(rule.travelConfirmed
                          ? "Tragitto confermato: \(rule.travelBeforeMinutes) min andata, \(rule.travelAfterMinutes) min ritorno"
                          : "Tragitto non confermato").font(.caption)
-                    Text("Preparazione fuori dalla seduta e margine: non impostati").font(.caption)
-                    if record?.plannedTraining == link {
+                    let extraTime = extraTimeDraft ?? link.extraTime ?? .init()
+                    let proposedLink = link.withExtraTime(extraTime)
+                    Text(extraTime.preparationMinutes.map { "Preparazione prima della seduta: \($0) min" }
+                         ?? "Preparazione prima della seduta: non impostata").font(.caption)
+                    Text(extraTime.bufferMinutes.map { "Margine: \($0) min" }
+                         ?? "Margine: non impostato").font(.caption)
+                    Button(editingExtraTime ? "Nascondi impostazioni" : "Imposta preparazione e margine") {
+                        editingExtraTime.toggle()
+                    }.buttonStyle(PivotSecondaryButton()).disabled(store.locked || store.isRestoring)
+                    if editingExtraTime {
+                        extraMinutesField("Preparazione", value: extraTime.preparationMinutes) { minutes in
+                            var draft = extraTime
+                            draft.preparationMinutes = minutes
+                            extraTimeDraft = draft
+                        }
+                        extraMinutesField("Margine", value: extraTime.bufferMinutes) { minutes in
+                            var draft = extraTime
+                            draft.bufferMinutes = minutes
+                            extraTimeDraft = draft
+                        }
+                    }
+                    if record?.plannedTraining == proposedLink {
                         Label("Giornata collegata", systemImage: "checkmark.circle")
                             .accessibilityIdentifier("calendar-training-confirmed")
                     } else {
-                        Button("Collega giornata") { pendingLink = link }
+                        Button(record?.plannedTraining != nil ? "Aggiorna collegamento" : "Collega giornata") {
+                            pendingLink = proposedLink
+                        }
                             .buttonStyle(PivotSecondaryButton()).disabled(store.locked || store.isRestoring)
                             .accessibilityIdentifier("calendar-training-link")
                     }
@@ -673,11 +697,24 @@ private struct TrainingCalendarAssociationCard: View {
                 }
                 message = saved && store.data.records[event.id]?.plannedTraining == link
                     ? nil : "Collegamento non salvato. Ricontrolla programma e settimana."
+                if saved && store.data.records[event.id]?.plannedTraining == link {
+                    extraTimeDraft = nil
+                    editingExtraTime = false
+                }
                 pendingLink = nil
             }
         } message: {
             Text("Il collegamento resta in Pivot. L’evento nel Calendario non viene modificato.")
         }
+    }
+
+    private func extraMinutesField(_ title: String, value: Int?, update: @escaping (Int?) -> Void) -> some View {
+        VStack(alignment: .leading) {
+            Toggle(title, isOn: Binding(get: { value != nil }, set: { update($0 ? 0 : nil) }))
+            if let value {
+                Stepper("\(title): \(value) min", value: Binding(get: { value }, set: { update($0) }), in: 0...180)
+            }
+        }.font(.caption).disabled(store.locked || store.isRestoring)
     }
 }
 

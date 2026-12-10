@@ -46,6 +46,25 @@ final class TrainingCalendarLinkTests: XCTestCase {
         XCTAssertNil(saved.trainingSessionID)
     }
 
+    func testExtraTimeIsLocalOptionalAndSavedOnlyOnConfirmation() throws {
+        let plan = library(2), item = event()
+        guard case .linked(let proposed) = TrainingCalendarLink.resolve(event: item, library: plan, existing: nil, selectedDayID: "day-1") else {
+            return XCTFail("Expected chosen candidate")
+        }
+        let link = proposed.withExtraTime(.init(preparationMinutes: 0, bufferMinutes: 15))
+        XCTAssertNil(TrainingCalendarLink.saving(link, event: item, library: plan, existing: nil, confirmed: false))
+        let saved = try XCTUnwrap(TrainingCalendarLink.saving(link, event: item, library: plan, existing: nil, confirmed: true))
+        let roundTrip = try JSONDecoder().decode(EventRecord.self, from: JSONEncoder().encode(saved))
+        XCTAssertEqual(roundTrip.plannedTraining?.extraTime?.preparationMinutes, 0)
+        XCTAssertEqual(roundTrip.plannedTraining?.extraTime?.bufferMinutes, 15)
+        XCTAssertNil(roundTrip.trainingSessionID)
+        XCTAssertEqual(roundTrip.snapshot.start, item.start)
+        XCTAssertEqual(roundTrip.snapshot.end, item.end)
+        XCTAssertEqual(TrainingCalendarLink.resolve(event: item, library: plan, existing: roundTrip.plannedTraining), .linked(link))
+        let bad = proposed.withExtraTime(.init(preparationMinutes: nil, bufferMinutes: 181))
+        XCTAssertNil(TrainingCalendarLink.saving(bad, event: item, library: plan, existing: saved, confirmed: true))
+    }
+
     func testRecurringOccurrencesDoNotShareChoicesAndStalePlanCannotBeSaved() {
         let plan = library(2)
         var item = event()

@@ -8,6 +8,23 @@ struct TrainingCalendarLink: Codable, Equatable {
     let planID: UUID
     let weekID: String?
     let dayID: String
+    var extraTime: ExtraTime? = nil
+
+    struct ExtraTime: Codable, Equatable {
+        var preparationMinutes: Int?
+        var bufferMinutes: Int?
+
+        var isValid: Bool {
+            [preparationMinutes, bufferMinutes].allSatisfy { $0.map { (0...180).contains($0) } ?? true }
+        }
+        var isEmpty: Bool { preparationMinutes == nil && bufferMinutes == nil }
+    }
+
+    func withExtraTime(_ value: ExtraTime?) -> Self {
+        var copy = self
+        copy.extraTime = value?.isEmpty == false ? value : nil
+        return copy
+    }
 
     private static func anchor(_ event: CalendarItem) -> Date { event.occurrenceAnchor ?? event.start }
 
@@ -35,15 +52,18 @@ struct TrainingCalendarLink: Codable, Equatable {
         let days = plan.orderedDays
         guard !days.isEmpty else { return .unavailable }
         if selectedDayID == nil, let existing, existing.matches(event), existing.planID == plan.id,
-           existing.weekID == plan.selectedWeekID, days.contains(where: { $0.id == existing.dayID }) {
+           existing.weekID == plan.selectedWeekID, existing.extraTime?.isValid ?? true,
+           days.contains(where: { $0.id == existing.dayID }) {
             return .linked(existing)
         }
 
         let selected = selectedDayID ?? (days.count == 1 ? days.first?.id : nil)
         guard let selected else { return .choose(days.map(\.id)) }
         guard days.contains(where: { $0.id == selected }) else { return .unavailable }
+        let extraTime = existing.flatMap { $0.matches(event) && ($0.extraTime?.isValid ?? true) ? $0.extraTime : nil }
         return .linked(.init(eventID: event.id, calendarID: event.calendarIdentifier,
-                             occurrenceAnchor: anchor(event), planID: plan.id, weekID: plan.selectedWeekID, dayID: selected))
+                             occurrenceAnchor: anchor(event), planID: plan.id, weekID: plan.selectedWeekID,
+                             dayID: selected, extraTime: extraTime))
     }
 
     /// Preserves the existing confirmation boundary. This never changes Calendar.
@@ -51,9 +71,10 @@ struct TrainingCalendarLink: Codable, Equatable {
                        existing: EventRecord?, confirmed: Bool) -> EventRecord? {
         guard confirmed,
               case .linked(let fresh) = resolve(event: event, library: library, existing: nil, selectedDayID: link.dayID),
-              fresh == link, existing.map({ $0.id == event.id }) ?? true else { return nil }
+              fresh == link.withExtraTime(nil), link.extraTime?.isValid ?? true,
+              existing.map({ $0.id == event.id }) ?? true else { return nil }
         var record = existing ?? .init(id: event.id, snapshot: event)
-        record.plannedTraining = link
+        record.plannedTraining = link.withExtraTime(link.extraTime)
         return record
     }
 }

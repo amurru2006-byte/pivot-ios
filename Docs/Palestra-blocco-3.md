@@ -18,3 +18,10 @@ Avvio del 10 dicembre 2026. Base congelata del blocco 2: `e645aa30ba3d9010350c70
 ## Collaudo minimo
 
 Stessa alzata in schede diverse; fallback senza dati; pausa o tempo lento distinti; serie a durata, monolaterali e round; recuperi e transizioni non duplicati; esclusione di ritardi/retroattivo/interruzioni; serializzazione di previsione e risultato; calendario univoco/ambiguo con titolo modificato, rifiuto della conferma e nessuna scrittura indesiderata. Core, build iOS e percorso simulatore, distinti dal collaudo sul dispositivo e da una release.
+
+## Evidenza e limiti del calendario
+
+- La run [48617340990](https://github.com/amurru2006-byte/pivot-ios/actions/runs/48617340990) ha superato 42 test mirati, compilazione iOS e due percorsi: previsione conservata all'avvio, scelta della giornata con annullamento e conferma della sola associazione locale. Questo collaudo usa un evento sintetico, non EventKit sul dispositivo.
+- Il percorso applicativo è dettaglio evento allenamento → Scheda e diario palestra. Non si presume una giornata dal nome dell'evento o da testo libero. Il programma non ha una regola settimanale strutturata che permetta di dedurre una giornata quando ce n'è più di una.
+- Preparazione esterna e margine vengono confermati nel collegamento locale, separati dal tempo della seduta e dal tragitto già confermato. Nessun valore mancante viene trattato come 0. Nessuna modifica dell'orario di Calendario da questo collegamento.
+- Collaudo EventKit da fare su calendario temporaneo: due ricorrenze con lo stesso titolo e giornate diverse, ritorno al dettaglio e salvataggio di un campo non temporale, refresh e spostamento di una singola occorrenza. Con chiave e ancora confermate il collegamento deve restare; con identità non verificabile si richiede una nuova scelta, senza trasferire il link del vicino. Non contare il collegamento come una sessione svolta. Non usare dati reali nel test.
