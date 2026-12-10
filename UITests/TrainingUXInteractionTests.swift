@@ -60,6 +60,31 @@ final class TrainingUXInteractionTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Importazione"].waitForNonExistence(timeout: 15))
     }
 
+    func testNewWorkoutShowsAndFreezesAnExerciseBasedForecast() {
+        let app = startGym()
+        openImport(in: app); saveImport(in: app); activate(in: app)
+        tap(app.buttons["workout-day-test-a"], in: app)
+        let estimate = app.staticTexts["training-duration-prediction"]
+        scrollControlIntoView(estimate, in: app)
+        XCTAssertTrue(estimate.waitForExistence(timeout: 20))
+        let prefix = "Durata prevista · "
+        XCTAssertTrue(estimate.label.hasPrefix(prefix))
+        let minutes = String(estimate.label.dropFirst(prefix.count))
+        XCTAssertTrue(minutes.hasSuffix(" min"))
+        let band = app.staticTexts["training-duration-band"]
+        XCTAssertTrue(band.waitForExistence(timeout: 8))
+        XCTAssertTrue(band.label.contains("0 di"))
+        screenshot("palestra-previsione-senza-storico", app: app)
+
+        tap(app.buttons["Inizia allenamento"], in: app)
+        let savedHeading = "Previsione all’avvio · " + minutes
+        let savedText = app.staticTexts.matching(NSPredicate(format: "label == %@", savedHeading)).firstMatch
+        scrollControlIntoView(savedText, in: app)
+        XCTAssertTrue(savedText.waitForExistence(timeout: 15))
+        XCTAssertTrue(estimate.waitForNonExistence(timeout: 8))
+        screenshot("palestra-previsione-registrata", app: app)
+    }
+
     func testImportCancellationExplicitActivationRenamedReuseAndArchive() {
         let app = startGym()
         let gallery = app.buttons["exercise-gallery-toggle"]
