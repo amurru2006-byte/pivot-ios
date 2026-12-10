@@ -101,6 +101,48 @@ enum TrainingDurationForecast {
                            source: .recentComparable)
     }
 
+    /// Uses the same sequence and recovery rules as the live workout. A movement
+    /// change can overlap with the prescribed recovery; reserve only the excess.
+    static func planned(session: TrainingSession, evidence: Evidence = .empty,
+                        transitionAllowance: Int = 45, margin: Int = 0) -> Estimate? {
+        var groups: [(exerciseIndex: Int, step: Step, isWarmup: Bool, recovery: Int)] = []
+        for (index, log) in session.exercises.enumerated() where log.skipped != true {
+            var counted = Set<UUID>()
+            for set in log.sets where set.skipped != true && !counted.contains(set.id) {
+                let members = TrainingSequence.members(of: set, in: log).filter { $0.skipped != true }
+                let group = members.isEmpty ? [set] : members
+                guard let last = group.last else { continue }
+                counted.formUnion(group.map(\.id))
+                groups.append((index, .init(exercise: log.exercise, sets: group),
+                               group.allSatisfy { $0.resolvedKind == .warmup },
+                               max(0, TrainingSequence.restSeconds(after: last, in: log))))
+            }
+        }
+        guard !groups.isEmpty else { return nil }
+
+        let allowance = min(3600, max(0, transitionAllowance))
+        var recovery = 0
+        var transitions = 0
+        for (previous, next) in zip(groups, groups.dropFirst()) {
+            recovery += previous.recovery
+            if previous.exerciseIndex != next.exerciseIndex {
+                transitions += max(0, allowance - previous.recovery)
+            }
+        }
+        let warmup = groups.filter(\.isWarmup).map { work(for: $0.step, evidence: evidence) }
+        let working = groups.filter { !$0.isWarmup }.map(\.step)
+        let baseline = estimate(steps: working, warmup: warmup.reduce(0) { $0 + $1.seconds },
+                                recovery: recovery, transitions: transitions, margin: margin, evidence: evidence)
+        // The modeled warm-up has the same uncertainty as other estimated work.
+        let lowerAdjustment = warmup.reduce(0) { $0 + $1.lower - $1.seconds }
+        let upperAdjustment = warmup.reduce(0) { $0 + $1.upper - $1.seconds }
+        return Estimate(work: baseline.work, warmup: baseline.warmup, recovery: baseline.recovery,
+                        transitions: baseline.transitions, margin: baseline.margin,
+                        lower: max(0, baseline.lower + lowerAdjustment), upper: baseline.upper + upperAdjustment,
+                        stepsUsingHistory: baseline.stepsUsingHistory + warmup.filter { $0.source == .recentComparable }.count,
+                        stepCount: baseline.stepCount + warmup.count)
+    }
+
     static func estimate(steps: [Step], warmup: Int, recovery: Int, transitions: Int, margin: Int,
                          evidence: Evidence = .empty) -> Estimate {
         let estimates = steps.map { work(for: $0, evidence: evidence) }

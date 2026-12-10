@@ -60,4 +60,18 @@ final class TrainingDurationForecastTests: XCTestCase {
         XCTAssertEqual(result.seconds, 68)
         XCTAssertEqual(result.source, .recentComparable)
     }
+
+    func testPlannedWorkoutDoesNotCountFinalRestOrOverlapTransition() throws {
+        let first = TrainingExercise(id: "first", name: "Press", sets: 2, reps: "8", restSeconds: 30, coachNotes: "")
+        let second = TrainingExercise(id: "second", name: "Row", sets: 1, reps: "8", restSeconds: 90, coachNotes: "")
+        let day = TrainingDay(id: "day", name: "Test", exercises: [first, second])
+        let plan = TrainingPlan(payload: .init(formatVersion: 1, name: "Test", days: [day]))
+        let session = TrainingLibrary().makeSession(plan: plan, day: day, eventID: nil)
+        let estimate = try XCTUnwrap(TrainingDurationForecast.planned(session: session, transitionAllowance: 45, margin: 20))
+        XCTAssertEqual(estimate.stepCount, 3)
+        XCTAssertEqual(estimate.recovery, 60)
+        XCTAssertEqual(estimate.transitions, 15)
+        XCTAssertEqual(estimate.margin, 20)
+        XCTAssertEqual(estimate.total, estimate.work + 95)
+    }
 }
