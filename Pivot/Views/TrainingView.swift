@@ -723,6 +723,7 @@ private struct TrainingCalendarAssociationCard: View {
 
 struct TrainingSessionView: View {
     @EnvironmentObject var store: PivotStore
+    @EnvironmentObject private var health: HealthService
     @EnvironmentObject var calendar: CalendarService
     @Environment(\.scenePhase) private var scenePhase
     @State private var session: TrainingSession
@@ -854,7 +855,10 @@ struct TrainingSessionView: View {
             .sheet(isPresented: $showingLocalReview) {
                 NavigationStack {
                     PivotScreen {
-                        if let review = localReview { TrainingLocalReviewCard(review: review) }
+                        if let review = localReview {
+                            TrainingLocalReviewCard(review: review,
+                                sleep: store.data.settings.healthEnabled == true ? session.sleepContext : nil)
+                        }
                     }
                     .navigationTitle("Riepilogo")
                     .toolbar {
@@ -1795,6 +1799,7 @@ struct TrainingSessionView: View {
             guard !Task.isCancelled, !store.locked, !removed, !hasStarted, openWorkoutConflicts.isEmpty else { return }
             guard revision == store.data.updatedAt else { message = "Lo storico è cambiato: ripremi Inizia allenamento."; return }
             session.start = Date()
+            session.sleepContext = health.workoutSleepContext(start: session.start, healthEnabled: store.data.settings.healthEnabled == true)
             session.prescriptionSnapshot = fresh.prescriptionSnapshot?.captured(at: session.start)
             session.durationPrediction = estimate.flatMap { TrainingDurationPrediction.captureForecast($0, session: session, now: session.start) }
             hasStarted = true

@@ -172,8 +172,13 @@ enum HealthImport {
     }
     // Default exports exclude automatically imported health values. Explicit user consent can include them.
     static func exportData(_ data: AppData, allowHealth: Bool? = nil) -> AppData {
-        guard !(allowHealth ?? (data.settings.includeHealthInExports == true)) else { return data }
         var result = data
+        // This workout-only clinical context is not part of any shareable report
+        // or external backup, independently of the older general export toggle.
+        if let indices = result.training?.sessions.indices {
+            for index in indices { result.training?.sessions[index].sleepContext = nil }
+        }
+        guard !(allowHealth ?? (data.settings.includeHealthInExports == true)) else { return result }
         // Provenance itself reveals a Health import, even if a caller has
         // removed the associated summary. Strip it from every exported copy.
         for id in Array(result.records.keys) { result.records[id]?.healthManagedFields = nil }

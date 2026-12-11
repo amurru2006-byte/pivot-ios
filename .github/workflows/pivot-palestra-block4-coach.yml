@@ -4,6 +4,12 @@ on:
     branches: ['codex/pivot-palestra-block4-coach']
     paths:
       - 'Core/TrainingLocalReview.swift'
+      - 'Core/TrainingSleepContext.swift'
+      - 'Core/Training.swift'
+      - 'Core/HealthImport.swift'
+      - 'Pivot/Services/HealthService.swift'
+      - 'Pivot/Services/PivotStore.swift'
+      - 'Tests/PivotCoreTests/TrainingSleepContextTests.swift'
       - 'Pivot/Views/TrainingLocalReviewCard.swift'
       - 'Pivot/Views/TrainingView.swift'
       - 'Tests/PivotCoreTests/TrainingLocalReviewTests.swift'
@@ -25,8 +31,9 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          swift test --filter TrainingLocalReviewTests 2>&1 | tee coach-core.log
-          grep -Eq 'Executed 3 tests, with 0 failures' coach-core.log
+          swift test --filter 'TrainingLocalReviewTests|TrainingSleepContextTests' 2>&1 | tee coach-core.log
+          grep -Eq 'Executed 6 tests, with 0 failures' coach-core.log
+          grep -Eq 'testBackupStripNeverLeaksStoredSleepContext.* passed' coach-core.log
       - name: Compile Pivot for iPhone Simulator
         shell: bash
         run: |

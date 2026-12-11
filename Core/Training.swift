@@ -335,6 +335,7 @@ struct TrainingSession: Codable, Identifiable, Equatable {
     var phase: TrainingPhase? = nil
     var durationExcluded: Bool? = nil
     var durationPrediction: TrainingDurationPrediction? = nil
+    var sleepContext: TrainingSleepContext? = nil
     var programID: UUID? = nil
     var programWeekID: String? = nil
     var programWeekNumber: Int? = nil
@@ -434,7 +435,7 @@ struct TrainingLibrary: Codable {
                   session.durationPrediction.map({ !$0.sampleIDs.contains(session.id) }) ?? true,
                   session.end.map({ $0 >= session.start }) ?? true,
                   Set(session.exercises.map(\.id)).count == session.exercises.count else { throw TrainingError.invalidPlan }
-            guard TrainingSessionSuspension.isValid(session) else { throw TrainingError.invalidPlan }
+            guard TrainingSessionSuspension.isValid(session), session.sleepContext?.isValid ?? true else { throw TrainingError.invalidPlan }
             if let rest = session.rest {
                 guard (0...3600).contains(rest.plannedSeconds),
                       rest.remainingWhenPaused.map({ (0...3600).contains($0) }) ?? true,

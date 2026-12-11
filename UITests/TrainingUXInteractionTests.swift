@@ -338,6 +338,7 @@ final class TrainingUXInteractionTests: XCTestCase {
         let title = app.staticTexts["workout-local-review"]
         XCTAssertTrue(title.waitForExistence(timeout: 30))
         XCTAssertTrue(app.staticTexts["workout-local-review-counts"].label.contains("Serie registrate: 0"))
+        XCTAssertTrue(app.staticTexts["workout-local-sleep-unavailable"].exists)
         let close = app.buttons["workout-close-local-review"]
         XCTAssertTrue(close.waitForExistence(timeout: 12))
         close.tap()

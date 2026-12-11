@@ -3,6 +3,7 @@ import SwiftUI
 /// Only presented from the workout screen; no Coach transport or provider.
 struct TrainingLocalReviewCard: View {
     let review: TrainingLocalReview
+    let sleep: TrainingSleepContext?
 
     var body: some View {
         PivotCard {
@@ -19,6 +20,19 @@ struct TrainingLocalReviewCard: View {
             if review.hasInterruption {
                 Text("Sono state dichiarate interruzioni. Non sono tempo di esercizio.")
                     .font(.caption)
+            }
+            if let sleep {
+                Text("Sonno della notte precedente: \(sleep.sleepSeconds / 3600) h \((sleep.sleepSeconds % 3600) / 60) min.")
+                    .font(.caption).accessibilityIdentifier("workout-local-sleep")
+                Text("Origine: Salute (\(sleep.sources.joined(separator: ", "))). Letto il \(DisplayDate.label(sleep.readAt, format: "d MMM HH:mm")); fotografia all’avvio, non aggiornata dopo.")
+                    .font(.caption)
+                if let interruption = sleep.interruptionSeconds {
+                    Text("Interruzioni registrate: \(interruption / 60) min.").font(.caption)
+                }
+                Text("È un contesto, non una causa dimostrata della prestazione.").font(.caption)
+            } else {
+                Text("Contesto sonno non disponibile per questa seduta.").font(.caption)
+                    .accessibilityIdentifier("workout-local-sleep-unavailable")
             }
             if review.repComparisons.isEmpty {
                 Text("Nessun confronto a pari carico e variante per questa seduta.")
