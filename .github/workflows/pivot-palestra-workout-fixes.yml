@@ -107,7 +107,13 @@ jobs:
           fi
           case "$UI_SCOPE" in
             added-sets)
-              verify_ui TrainingUXInteractionTests/testAdditionalSeriesUseTheirMovementFields WorkoutAddedSets || exit 1
+              failed=0
+              verify_ui TrainingUXInteractionTests/testAdditionalUnilateralSeriesUsesMovementFields WorkoutAddedUnilateral || failed=1
+              restart_sim
+              verify_ui TrainingUXInteractionTests/testAdditionalBilateralSeriesUsesMovementFields WorkoutAddedBilateral || failed=1
+              restart_sim
+              verify_ui TrainingUXInteractionTests/testAdditionalTimedSeriesUsesMovementFields WorkoutAddedTimed || failed=1
+              exit "$failed"
               ;;
             legacy-extra)
               failed=0

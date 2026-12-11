@@ -816,26 +816,26 @@ final class TrainingUXInteractionTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["workout-abandoned-label"].exists)
     }
 
-    func testAdditionalSeriesUseTheirMovementFields() {
+    private func additionalWorkingSetRow(_ id: String) -> (XCUIApplication, XCUIElement) {
         let app = startGym(extraArguments: ["--training-extra-sets-test"])
         openImport(in: app); saveImport(in: app); activate(in: app)
         tap(app.buttons["workout-day-test-a"], in: app)
         tap(app.buttons["Inizia allenamento"], in: app)
         XCTAssertTrue(app.staticTexts["Allenamento in corso"].waitForExistence(timeout: 12))
 
-        func add(_ id: String) -> XCUIElement {
-            tap(app.buttons["add-set-\(id)"], in: app)
-            let command = app.buttons["add-working-\(id)"]
-            XCTAssertTrue(command.waitForExistence(timeout: 12))
-            command.tap()
-            let addDone = app.buttons["set-done-\(id)-1"]
-            if !addDone.exists { scrollControlIntoView(addDone, in: app) }
-            XCTAssertTrue(addDone.waitForExistence(timeout: 12))
-            XCTAssertEqual(addDone.value as? String, "Da fare")
-            return app.descendants(matching: .any)["set-row-\(id)-1"].firstMatch
-        }
+        tap(app.buttons["add-set-\(id)"], in: app)
+        let command = app.buttons["add-working-\(id)"]
+        XCTAssertTrue(command.waitForExistence(timeout: 12))
+        command.tap()
+        let addDone = app.buttons["set-done-\(id)-1"]
+        if !addDone.exists { scrollControlIntoView(addDone, in: app) }
+        XCTAssertTrue(addDone.waitForExistence(timeout: 12))
+        XCTAssertEqual(addDone.value as? String, "Da fare")
+        return (app, app.descendants(matching: .any)["set-row-\(id)-1"].firstMatch)
+    }
 
-        let paired = add("qa-extra-paired")
+    func testAdditionalUnilateralSeriesUsesMovementFields() {
+        let (_, paired) = additionalWorkingSetRow("qa-extra-paired")
         XCTAssertTrue(paired.exists)
         for side in ["left", "right"] {
             let repetition = NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "side-reps-", "-\(side)")
@@ -845,13 +845,17 @@ final class TrainingUXInteractionTests: XCTestCase {
         }
         XCTAssertFalse(paired.textFields["reps-qa-extra-paired-1"].exists)
         XCTAssertFalse(paired.staticTexts["set-target-qa-extra-paired-1"].exists)
+    }
 
-        let standard = add("qa-extra-standard")
+    func testAdditionalBilateralSeriesUsesMovementFields() {
+        let (_, standard) = additionalWorkingSetRow("qa-extra-standard")
         XCTAssertTrue(standard.textFields["weight-qa-extra-standard-1"].exists)
         XCTAssertTrue(standard.textFields["reps-qa-extra-standard-1"].exists)
         XCTAssertFalse(standard.textFields["seconds-qa-extra-standard-1"].exists)
+    }
 
-        let timed = add("qa-extra-timed")
+    func testAdditionalTimedSeriesUsesMovementFields() {
+        let (app, timed) = additionalWorkingSetRow("qa-extra-timed")
         XCTAssertTrue(timed.textFields["seconds-qa-extra-timed-1"].exists)
         XCTAssertFalse(timed.textFields["weight-qa-extra-timed-1"].exists)
         XCTAssertFalse(timed.textFields["reps-qa-extra-timed-1"].exists)
