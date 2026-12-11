@@ -17,13 +17,9 @@ struct GuidedRepairReviewView: View {
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("guided-repair-input")
                 .focused($editing)
-            Button("Verifica ricetta") {
-                editing = false
-                let parsed = try? GuidedRepairRecipe.parse(input)
-                input = ""
-                recipe = parsed
-                rejected = parsed == nil
-            }
+                .submitLabel(.done)
+                .onSubmit(verifyRecipe)
+            Button("Verifica ricetta", action: verifyRecipe)
             .buttonStyle(PivotPrimaryButton())
             .accessibilityIdentifier("guided-repair-verify")
             .disabled(input.isEmpty)
@@ -48,6 +44,15 @@ struct GuidedRepairReviewView: View {
             recipe = nil
             rejected = false
         }
+    }
+
+    private func verifyRecipe() {
+        guard !input.isEmpty else { return }
+        let parsed = try? GuidedRepairRecipe.parse(input)
+        input = ""
+        recipe = parsed
+        rejected = parsed == nil
+        editing = false
     }
 
     private func updateInput(_ value: String) {
