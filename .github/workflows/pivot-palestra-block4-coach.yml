@@ -13,6 +13,7 @@ on:
       - 'Pivot/Views/TrainingLocalReviewCard.swift'
       - 'Pivot/Views/TrainingView.swift'
       - 'Tests/PivotCoreTests/TrainingLocalReviewTests.swift'
+      - 'Tests/PivotCoreTests/TrainingLocalPrivacyTests.swift'
       - 'UITests/TrainingUXInteractionTests.swift'
       - '.github/workflows/pivot-palestra-block4-coach.yml'
 permissions:
@@ -31,8 +32,17 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          swift test --filter 'TrainingLocalReviewTests|TrainingSleepContextTests' 2>&1 | tee coach-core.log
-          grep -Eq 'Executed 8 tests, with 0 failures' coach-core.log
+          swift test --filter 'TrainingLocalReviewTests|TrainingSleepContextTests|TrainingLocalPrivacyTests' 2>&1 | tee coach-core.log
+          grep -Eq 'Executed 11 tests, with 0 failures' coach-core.log
+          grep -Eq 'testPrivateWorkoutAndSleepAbsentFromFreshAndRebuiltCloudRequest.* passed' coach-core.log
+      - name: Guard local review against direct transport and history dependencies
+        shell: bash
+        run: |
+          set -o errexit
+          files=(Core/TrainingLocalReview.swift Core/TrainingSleepContext.swift Pivot/Views/TrainingLocalReviewCard.swift)
+          if grep -En 'URL(Session|Request)|URLProtocol|CoachV8Snapshot|OnlineCoachService|URLComponents|@EnvironmentObject|Logger[.(]|os_log|print\(|NSLog|UserDefaults|data\.coachState|retry' "${files[@]}" | grep -v -E ':[0-9]+:[[:space:]]*///'; then
+            exit 1
+          fi
           grep -Eq 'testTrendUsesOnlyDistinctComparableSessionsAcrossAtLeastAWeek.* passed' coach-core.log
           grep -Eq 'testBackupStripNeverLeaksStoredSleepContext.* passed' coach-core.log
       - name: Compile Pivot for iPhone Simulator

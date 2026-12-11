@@ -4,6 +4,7 @@ import SwiftUI
 struct TrainingLocalReviewCard: View {
     let review: TrainingLocalReview
     let sleep: TrainingSleepContext?
+    @State private var question: TrainingLocalReview.LocalQuestion?
 
     var body: some View {
         PivotCard {
@@ -52,6 +53,16 @@ struct TrainingLocalReviewCard: View {
                 }
                 Text("A pari carico, variante e prescrizione. Le differenze non dimostrano fatica o recupero.")
                     .font(.caption).foregroundStyle(PivotTheme.muted)
+            }
+            Text("Coach locale · solo su questo dispositivo").font(.caption.weight(.semibold))
+            ForEach(TrainingLocalReview.LocalQuestion.allCases) { item in
+                Button(item.title) { question = item }
+                    .buttonStyle(PivotSecondaryButton())
+                    .accessibilityIdentifier("workout-local-question-\(item.rawValue)")
+            }
+            if let question {
+                Text(review.answer(question)).font(.caption)
+                    .accessibilityIdentifier("workout-local-answer")
             }
         }
     }

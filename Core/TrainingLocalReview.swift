@@ -80,6 +80,35 @@ struct TrainingLocalReview: Equatable {
                      isRetroactive: session.retroactiveRecordedAt != nil, repComparisons: repetitions)
     }
 
+    enum LocalQuestion: String, CaseIterable, Identifiable {
+        case evidence, effort, comparability
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .evidence: "Su quali dati si basa?"
+            case .effort: "Cosa so sullo sforzo?"
+            case .comparability: "Posso confrontarla con le altre sedute?"
+            }
+        }
+    }
+
+    /// Fixed local questions read typed evidence only. No user text, prepared
+    /// request, history write, retry or dependency on a transport.
+    func answer(_ question: LocalQuestion) -> String {
+        switch question {
+        case .evidence:
+            return "\(completedSets) serie registrate, \(skippedSets) saltate e \(unloggedSets) non registrate. Il riscaldamento non è incluso."
+        case .effort:
+            guard setsWithRecordedRIR > 0 else {
+                return "Non è stato registrato un RIR effettivo. Non si può dedurre lo sforzo dal solo carico."
+            }
+            return "RIR registrato in \(setsWithRecordedRIR) di \(completedSets) serie. Le altre serie non confermano un livello di sforzo."
+        case .comparability:
+            let trendCount = repComparisons.filter { $0.trend != .insufficient }.count
+            return "\(repComparisons.count) esercizi confrontabili a pari carico, variante e prescrizione; \(trendCount) con dati sufficienti per descrivere una tendenza. Le differenze non ne dimostrano la causa."
+        }
+    }
+
     private static func comparableHistory(_ sessions: [TrainingSession], before session: TrainingSession) -> [TrainingSession] {
         let groups = Dictionary(grouping: sessions.filter { $0.id != session.id }, by: \.id)
         return groups.values.compactMap { copies -> TrainingSession? in
