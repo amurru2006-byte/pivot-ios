@@ -55,6 +55,38 @@ struct TrainingLocalReview: Equatable {
         }
     }
 
+    struct TargetEvidence: Equatable {
+        enum Outcome: Equatable { case within, below, above, skipped, unknown }
+
+        struct Result: Equatable {
+            let setID: UUID
+            let outcome: Outcome
+        }
+
+        let quantity: [Result]
+        let effort: [Result]
+
+        var quantitySummary: String {
+            guard !quantity.isEmpty else { return "Nessun target semplice di ripetizioni o durata da confrontare." }
+            return "Ripetizioni e durata · " + Self.summary(quantity)
+        }
+
+        var effortSummary: String? {
+            guard !effort.isEmpty else { return nil }
+            return "RIR prescritto · " + Self.summary(effort)
+        }
+
+        private static func summary(_ results: [Result]) -> String {
+            let within = results.filter { $0.outcome == .within }.count
+            let below = results.filter { $0.outcome == .below }.count
+            let above = results.filter { $0.outcome == .above }.count
+            let skipped = results.filter { $0.outcome == .skipped }.count
+            let unknown = results.filter { $0.outcome == .unknown }.count
+            return "\(within) nel target · \(below) sotto · \(above) sopra · \(skipped) saltate · \(unknown) non valutabili"
+        }
+    }
+
+    let targets: TargetEvidence
     let timing: TimingEvidence
     let completedSets: Int
     let skippedSets: Int
@@ -95,12 +127,51 @@ struct TrainingLocalReview: Equatable {
                     setsCompared: current.count, previousReps: latest.reps, currentReps: total, observations: ordered))
             }
         }
-        return .init(timing: timingEvidence(for: session, completed: completed), completedSets: completed.count, skippedSets: skipped,
+        return .init(targets: targetEvidence(for: rows), timing: timingEvidence(for: session, completed: completed),
+                     completedSets: completed.count, skippedSets: skipped,
                      unloggedSets: rows.count - completed.count - skipped,
                      setsWithRecordedRIR: completed.filter { $0.1.actualRIR.map { $0.isFinite && $0 >= 0 } ?? false }.count,
                      lateOrRetroactiveSets: completed.filter { $0.1.recordedLate == true || $0.1.retroactiveRecordedAt != nil }.count,
                      hasInterruption: session.interruptions?.isEmpty == false,
                      isRetroactive: session.retroactiveRecordedAt != nil, repComparisons: repetitions)
+    }
+
+    /// Compare only original, ordinary scalar targets stored on the row.
+    /// No parsing of free text, guesses about missing measurements or merging of sides.
+    private static func targetEvidence(for rows: [(TrainingExerciseLog, TrainingSet)]) -> TargetEvidence {
+        var quantity: [TargetEvidence.Result] = []
+        var effort: [TargetEvidence.Result] = []
+        func outcome(_ actual: Double?, low: Double, high: Double, skipped: Bool) -> TargetEvidence.Outcome {
+            if skipped { return .skipped }
+            guard let actual, actual.isFinite else { return .unknown }
+            return actual < low ? .below : actual > high ? .above : .within
+        }
+        for (log, set) in rows {
+            guard set.isAdditional != true, let target = set.prescription, target.isValid,
+                  set.resolvedKind == .working, target.kind == .working, log.exercise.separateSides != true,
+                  target.side == nil, target.sequenceGroupID == nil, set.supersetGroup == nil else { continue }
+            let skipped = log.skipped == true || set.skipped == true
+            let recorded = !skipped && set.done && set.canComplete(log.exercise)
+            let range: ClosedRange<Int>?
+            let actual: Int?
+            if log.exercise.usesDuration {
+                range = target.targetDurationSeconds.map { $0...$0 }
+                actual = recorded ? set.durationSeconds : nil
+            } else {
+                range = target.targetReps.map { $0...(target.targetRepMax ?? $0) }
+                actual = recorded ? set.reps : nil
+            }
+            if let range {
+                quantity.append(.init(setID: set.id, outcome: outcome(actual.map(Double.init),
+                    low: Double(range.lowerBound), high: Double(range.upperBound), skipped: skipped)))
+            }
+            if !log.exercise.usesDuration, let low = target.targetRIR {
+                let actual = recorded ? set.actualRIR.flatMap { (0...10).contains($0) ? $0 : nil } : nil
+                effort.append(.init(setID: set.id, outcome: outcome(actual,
+                    low: low, high: target.targetRIRMax ?? low, skipped: skipped)))
+            }
+        }
+        return .init(quantity: quantity, effort: effort)
     }
 
     private static func timingEvidence(for session: TrainingSession,

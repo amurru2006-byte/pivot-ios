@@ -113,6 +113,48 @@ final class TrainingLocalReviewTests: XCTestCase {
         }
     }
 
+    func testReviewComparesExplicitRepRangesAndDoesNotAssumeMissingRIR() throws {
+        var workout = session(at: 100, reps: 6)
+        let plan = TrainingSetPrescription(targetReps: 8, targetRepMax: 10, targetRIR: 1, targetRIRMax: 2)
+        var below = workout.exercises[0].sets[0]
+        below.prescription = plan
+        var within = TrainingSet(number: 2, kg: 20, reps: 8, done: true, prescription: plan)
+        within.actualRIR = 0
+        var above = TrainingSet(number: 3, kg: 20, reps: 11, done: true, prescription: plan)
+        above.actualRIR = 2
+        let unlogged = TrainingSet(number: 4, kg: 20, reps: 8, prescription: plan)
+        let skipped = TrainingSet(number: 5, skipped: true, prescription: plan)
+        let extra = TrainingSet(number: 6, kg: 20, reps: 8, done: true, isAdditional: true, prescription: plan)
+        workout.exercises[0].sets = [below, within, above, unlogged, skipped, extra]
+
+        let evidence = try XCTUnwrap(TrainingLocalReview.make(session: workout, history: [])).targets
+        XCTAssertEqual(evidence.quantity.map(\.setID), [below, within, above, unlogged, skipped].map(\.id))
+        XCTAssertEqual(evidence.quantity.map(\.outcome), [.below, .within, .above, .unknown, .skipped])
+        XCTAssertEqual(evidence.effort.map(\.outcome), [.unknown, .below, .within, .unknown, .skipped])
+    }
+
+    func testReviewComparesHoldTargetsWithoutRIRConversionOrSummingSides() throws {
+        var workout = session(at: 100, reps: 8)
+        workout.exercises[0].exercise.isometric = true
+        let prescription = TrainingSetPrescription(targetDurationSeconds: 30, targetRPE: 7)
+        var actual = TrainingSet(number: 1, done: true, durationSeconds: 28, prescription: prescription)
+        actual.actualRIR = 2
+        var invalid = actual
+        invalid.id = UUID()
+        invalid.durationSeconds = nil
+        workout.exercises[0].sets = [actual, invalid]
+
+        let scalar = try XCTUnwrap(TrainingLocalReview.make(session: workout, history: [])).targets
+        XCTAssertEqual(scalar.quantity.map(\.outcome), [.below, .unknown])
+        XCTAssertTrue(scalar.effort.isEmpty)
+
+        workout.exercises[0].exercise.separateSides = true
+        workout.exercises[0].sets[0].leftSeconds = 15
+        workout.exercises[0].sets[0].rightSeconds = 15
+        let paired = try XCTUnwrap(TrainingLocalReview.make(session: workout, history: [])).targets
+        XCTAssertTrue(paired.quantity.isEmpty)
+    }
+
     private func timedSession() -> TrainingSession {
         var workout = session(at: 100, reps: 8)
         let prior = workout.start.addingTimeInterval(10)

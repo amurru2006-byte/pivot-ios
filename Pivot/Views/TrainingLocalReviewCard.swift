@@ -25,6 +25,15 @@ struct TrainingLocalReviewCard: View {
                 Text("Sono state dichiarate interruzioni. Non sono tempo di esercizio.")
                     .font(.caption)
             }
+            Text(review.targets.quantitySummary).font(.caption)
+                .accessibilityIdentifier("workout-local-target-quantity")
+            if let effort = review.targets.effortSummary {
+                Text(effort).font(.caption).accessibilityIdentifier("workout-local-target-rir")
+            }
+            if !review.targets.quantity.isEmpty {
+                Text("Solo serie semplici con target esplicito; non include il confronto dei carichi.")
+                    .font(.caption).foregroundStyle(PivotTheme.muted)
+            }
             Text(review.timing.summary).font(.caption)
                 .accessibilityIdentifier("workout-local-timing")
             if !review.timing.samples.isEmpty {
