@@ -58,6 +58,43 @@ final class TrainingStructuredProgrammingTests: XCTestCase {
         try lib.validate()
     }
 
+    func testAdditionalLegacySeriesKeepModeAndRecoveryWithoutInheritingCompletion() throws {
+        for mode in ["paired", "standard", "timed"] {
+            let move = TrainingExercise(id: "qa-extra-\(mode)", name: "Esercizio QA", sets: 1, reps: "8", restSeconds: 60,
+                coachNotes: "", isometric: mode == "timed", separateSides: mode == "paired")
+            var previous = TrainingSet(number: 1, kind: .working, restSeconds: 75)
+            previous.done = true; previous.completedAt = now; previous.actualRIR = 1
+            previous.toFailure = true; previous.note = "Synthetic prior note"
+            switch mode {
+            case "paired":
+                previous.leftReps = 8; previous.rightReps = 7; previous.leftLoadKg = 10; previous.rightLoadKg = 11
+            case "timed": previous.durationSeconds = 25
+            default: previous.kg = 14; previous.reps = 8
+            }
+            var log = TrainingExerciseLog(exercise: move, sets: [previous])
+            try TrainingSessionAdjustments.addWorking(in: &log, maxes: [:], increment: 2.5)
+            let extra = try XCTUnwrap(log.sets.last)
+            XCTAssertNotEqual(extra.id, previous.id)
+            XCTAssertNil(extra.prescription)
+            XCTAssertEqual(extra.isAdditional, true)
+            XCTAssertEqual(extra.restSeconds, 75)
+            XCTAssertFalse(extra.isResolved)
+            XCTAssertNil(extra.completedAt)
+            XCTAssertNil(extra.actualRIR)
+            XCTAssertNil(extra.note)
+            XCTAssertFalse(extra.reachesFailure)
+            XCTAssertEqual(extra.usesPairedRepEntry(move), mode == "paired")
+            XCTAssertEqual(extra.leftReps, previous.leftReps)
+            XCTAssertEqual(extra.rightReps, previous.rightReps)
+            XCTAssertEqual(extra.leftLoadKg, previous.leftLoadKg)
+            XCTAssertEqual(extra.rightLoadKg, previous.rightLoadKg)
+            XCTAssertEqual(extra.durationSeconds, previous.durationSeconds)
+            XCTAssertEqual(extra.kg, previous.kg)
+            XCTAssertEqual(extra.reps, previous.reps)
+            XCTAssertEqual(log.sets[0], previous)
+        }
+    }
+
     func testLegacyCombinedAdditionalResultsRemainReadableAndValid() throws {
         var lib = try library(program(.round))
         var s = try session(lib)

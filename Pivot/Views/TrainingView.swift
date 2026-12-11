@@ -461,6 +461,13 @@ struct TrainingView: View {
                 exercises.append(TrainingExercise(id: "test-squat", name: "Barbell Squat", sets: 4, reps: "6", restSeconds: 120,
                                                   coachNotes: "Dati di prova", catalogID: "Barbell_Squat"))
             }
+            if ProcessInfo.processInfo.arguments.contains("--training-extra-sets-test") {
+                exercises = [
+                    .init(id: "qa-extra-paired", name: "Estensione QA", sets: 1, reps: "8", restSeconds: 60, coachNotes: "", separateSides: true),
+                    .init(id: "qa-extra-standard", name: "Spinta QA", sets: 1, reps: "8", restSeconds: 60, coachNotes: ""),
+                    .init(id: "qa-extra-timed", name: "Tenuta QA", sets: 1, reps: "30", restSeconds: 60, coachNotes: "", isometric: true)
+                ]
+            }
             let payload = TrainingPlanPayload(formatVersion: 1, name: "Scheda TEST", days: [TrainingDay(id: "test-a", name: "Giorno test", exercises: exercises)])
             let block = try TrainingPDFFormat.encodedBlock(payload)
             let lines = block.components(separatedBy: "\n")

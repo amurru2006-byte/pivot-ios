@@ -13,6 +13,7 @@ on:
         default: reassignment
         type: choice
         options:
+          - added-sets
           - legacy-extra
           - reassignment
           - v3-extra
@@ -36,6 +37,7 @@ jobs:
           swift test --filter 'TrainingStructuredProgrammingTests|TrainingSetReassignmentTests' 2>&1 | tee forecast-core.log
           grep -Eq 'Executed [1-9][0-9]* tests?, with 0 failures' forecast-core.log
           grep -Eq 'testAdditionalRoundAndWorkingSetKeepTargetsAndNoCompletedData.* passed' forecast-core.log
+          grep -Eq 'testAdditionalLegacySeriesKeepModeAndRecoveryWithoutInheritingCompletion.* passed' forecast-core.log
           grep -Eq 'testExtraMovementInStructuredSessionDoesNotRevisePlan.* passed' forecast-core.log
           grep -Eq 'testAtomicHistoryMovePreservesActualsAndExcludesOnlyUnreliableTime.* passed' forecast-core.log
           grep -Eq 'testUnknownSideIsNotInventedAndManualSideUpdatesStatisticsWithoutDoubleCounting.* passed' forecast-core.log
@@ -100,10 +102,13 @@ jobs:
             case "$GITHUB_REF_NAME" in
               codex/pivot-palestra-workout-fixes-ci-v3) UI_SCOPE=v3-extra ;;
               codex/pivot-palestra-workout-fixes-ci-rounds) UI_SCOPE=rounds ;;
-              *) UI_SCOPE=legacy-extra ;;
+              *) UI_SCOPE=added-sets ;;
             esac
           fi
           case "$UI_SCOPE" in
+            added-sets)
+              verify_ui TrainingUXInteractionTests/testAdditionalSeriesUseTheirMovementFields WorkoutAddedSets || exit 1
+              ;;
             legacy-extra)
               failed=0
               verify_ui TrainingUXInteractionTests/testLiveV1WorkoutAddsCatalogExercise WorkoutExtraV1 || failed=1
