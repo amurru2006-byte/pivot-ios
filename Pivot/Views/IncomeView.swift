@@ -611,6 +611,15 @@ struct IncomeDetailView: View {
                     }
                     PivotCard {
                         SectionHeading(title: "Registra un pagamento")
+                        let covered = entry.outstandingCents - IncomeSettlement.cashNeeded(for: entry, data: store.data)
+                        if covered > 0 {
+                            Button("Usa anticipo già ricevuto · \(Money.display(covered))") {
+                                useAvailableAdvance(entry)
+                            }.buttonStyle(PivotSecondaryButton()).disabled(store.locked)
+                                .accessibilityIdentifier("income-use-existing-advance")
+                            Text("Non registra un incasso. Il credito copre prima le lezioni non saldate più vecchie dello stesso contatto.")
+                                .font(.caption).foregroundStyle(PivotTheme.muted)
+                        }
                         DatePicker("Data pagamento", selection: $paymentDate)
                         TextField("Importo ricevuto in euro", text: $payment).keyboardType(.decimalPad).accessibilityIdentifier("income-payment-amount").padding(12).background(PivotTheme.raised, in: RoundedRectangle(cornerRadius: 12))
                         IncomeExcessFields(received: Money.cents(from: payment) ?? 0, due: IncomeSettlement.cashNeeded(for: entry, data: store.data, at: paymentDate), choice: $excessChoice)
@@ -664,6 +673,18 @@ struct IncomeDetailView: View {
         .onAppear {
             if let entry { timing = StudentPayments.timing(for: entry, data: store.data); promisedDate = entry.promisedPaymentDate ?? Date() }
         }
+    }
+    private func useAvailableAdvance(_ entry: IncomeEntry) {
+        guard !store.locked else { return }
+        var next = store.data
+        do {
+            try IncomeSettlement.collect(incomeID: entry.id, cents: 0, date: Date(), expectedPaidCents: entry.paidCents, data: &next)
+            guard (next.income.first(where: { $0.id == entry.id })?.outstandingCents ?? entry.outstandingCents) < entry.outstandingCents else {
+                message = "Non c’è più credito disponibile per questa lezione."
+                return
+            }
+            if store.change({ $0 = next }) { message = "Anticipo applicato. Nessun incasso aggiunto." }
+        } catch { message = error.localizedDescription }
     }
     private func collect(_ entry: IncomeEntry, cents: Int) {
         guard cents > 0 else { message = "Inserisci un importo positivo."; return }

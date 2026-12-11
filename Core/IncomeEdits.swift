@@ -38,6 +38,34 @@ enum IncomeEdits {
         if let payment = next.payments.first(where: { $0.id == paymentID }), let clientID = next.income.first(where: { $0.id == payment.incomeID })?.clientID { try IncomeSettlement.applyAvailable(clientID: clientID, at: now, data: &next) }
         _ = try BackupCodec.decode(BackupCodec.encodeCompact(next)); data = next
     }
+    // An amount never received is not a refund. Keep the correction in the
+    // audit trail, then reapply only valid credit for the same client.
+    static func cancelMistakenAdvance(paymentID: UUID, expectedCents: Int,
+                                      now: Date = Date(), data: inout AppData) throws {
+        guard now.timeIntervalSinceReferenceDate.isFinite else { throw Failure.invalidAmount }
+        var next = data
+        guard let payment = next.payments.first(where: { $0.id == paymentID }),
+              payment.receiptKind == .advance, payment.amountCents == expectedCents,
+              let source = next.income.first(where: { $0.id == payment.incomeID }) else { throw Failure.missing }
+        try IncomeSettlement.validate(next)
+        let uses = (next.incomeAdvanceUses ?? []).filter { $0.paymentID == paymentID }
+        for use in uses {
+            guard let index = next.income.firstIndex(where: { $0.id == use.incomeID }),
+                  next.income[index].clientID == source.clientID,
+                  next.income[index].paidCents >= use.cents else { throw Failure.inconsistentReceipts }
+            next.income[index].paidCents -= use.cents
+        }
+        next.incomeAdvanceUses = next.incomeAdvanceUses?.filter { $0.paymentID != paymentID }
+        next.payments.removeAll { $0.id == paymentID }
+        next.incomeEdits = (next.incomeEdits ?? []) + [.init(
+            incomeID: payment.incomeID, paymentID: paymentID,
+            previousCents: payment.amountCents, correctedCents: 0, editedAt: now
+        )]
+        try IncomeSettlement.applyAvailable(clientID: source.clientID, at: now, data: &next)
+        _ = try BackupCodec.decode(BackupCodec.encodeCompact(next))
+        data = next
+    }
+
     private static func changeReceipt(paymentID: UUID, cents: Int, now: Date, data: inout AppData) throws {
         guard let p = data.payments.firstIndex(where: { $0.id == paymentID }),
               let i = data.income.firstIndex(where: { $0.id == data.payments[p].incomeID }) else { throw Failure.missing }
