@@ -1,0 +1,103 @@
+name: Pivot 0.8.19 private QA package
+on:
+  push:
+    branches: ['qa/pivot-blocks-1-3-0819-private']
+    paths: ['.github/workflows/pivot-private-qa-0819.yml']
+permissions:
+  contents: read
+concurrency:
+  group: pivot-private-qa-0819
+  cancel-in-progress: false
+jobs:
+  package:
+    runs-on: macos-15-intel
+    timeout-minutes: 65
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      QA_BASE: 9775ce7b0da4755dfe6b49ac2d1de977df534bd8
+      QA_CERT: .github/pivot/qa-0819-transport-recipient.pem
+      QA_IPA: Pivot-0.8.19-QA-blocks-1-3.ipa
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify QA source and transport recipient
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$QA_BASE"
+          test "$(git diff "$QA_BASE" HEAD --name-only | sort)" = "$(printf '%s\n' .github/workflows/pivot-private-qa-0819.yml .github/pivot/qa-0819-transport-recipient.pem project.yml | sort)"
+          openssl3="$(brew --prefix openssl@3)/bin/openssl"
+          test -x "$openssl3"
+          fingerprint="$("$openssl3" x509 -in "$QA_CERT" -noout -sha256 -fingerprint | cut -d= -f2)"
+          test "$fingerprint" = "75:6F:A3:2B:D7:0A:19:36:DA:DD:1D:95:1D:06:77:F0:25:F3:CB:7A:1D:10:0A:64:93:DC:E6:1E:85:98:E6:95"
+      - name: Compile iPhone QA app from the verified source
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash Scripts/prepare-ios-ci.sh
+          xcodebuild -project Pivot.xcodeproj -scheme Pivot -configuration Release -sdk iphoneos \
+            -destination generic/platform=iOS -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Ad-hoc QA packaging and authenticated transport encryption
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d "$RUNNER_TEMP/pivot-qa.XXXXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+          export QA_WORK="$work"
+          app=build/DerivedData/Build/Products/Release-iphoneos/Pivot.app
+          test -x "$app/Pivot"
+          for framework in "$app"/Frameworks/*.framework; do
+            if [ -d "$framework" ]; then codesign --force --sign - "$framework"; fi
+          done
+          codesign --force --sign - "$app/PlugIns/PivotWorkoutWidget.appex"
+          codesign --force --sign - --generate-entitlement-der --entitlements Pivot/Pivot.entitlements "$app"
+          codesign --verify --deep --strict "$app"
+          codesign --display --entitlements :- "$app" > "$work/entitlements.plist" 2>/dev/null
+          mkdir -p "$work/Payload"
+          cp -R "$app" "$work/Payload/"
+          (cd "$work" && zip -qry "$QA_IPA" Payload && zip -T "$QA_IPA")
+          python3 - <<'PY'
+          import hashlib, json, os, plistlib
+          from pathlib import Path
+          from zipfile import ZipFile
+          work = Path(os.environ["QA_WORK"])
+          ipa = work / os.environ["QA_IPA"]
+          with ZipFile(ipa) as z:
+              app = plistlib.loads(z.read("Payload/Pivot.app/Info.plist"))
+              widget = plistlib.loads(z.read("Payload/Pivot.app/PlugIns/PivotWorkoutWidget.appex/Info.plist"))
+              for info, identity in ((app, "app.pivot.personal"), (widget, "app.pivot.personal.workout")):
+                  assert info["CFBundleIdentifier"] == identity
+                  assert info["CFBundleShortVersionString"] == "0.8.19"
+                  assert info["CFBundleVersion"] == "41"
+              assert z.getinfo("Payload/Pivot.app/Pivot").file_size > 0
+              assert z.getinfo("Payload/Pivot.app/PlugIns/PivotWorkoutWidget.appex/PivotWorkoutWidget").file_size > 0
+          entitlements = plistlib.loads((work / "entitlements.plist").read_bytes())
+          assert entitlements["com.apple.developer.healthkit"] is True
+          assert entitlements["com.apple.developer.healthkit.background-delivery"] is True
+          manifest = {"version": "0.8.19", "build": 41, "qaOnly": True, "blocks": [1,2,3],
+                      "source": os.environ["QA_BASE"], "commit": os.environ["GITHUB_SHA"],
+                      "run": int(os.environ["GITHUB_RUN_ID"]), "file": ipa.name,
+                      "bytes": ipa.stat().st_size, "sha256": hashlib.sha256(ipa.read_bytes()).hexdigest(),
+                      "sideloadRequiresResigning": True}
+          (work / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+          PY
+          COPYFILE_DISABLE=1 tar -cf "$work/qa.tar" -C "$work" "$QA_IPA" manifest.json
+          mkdir -p build/qa-transport
+          openssl3="$(brew --prefix openssl@3)/bin/openssl"
+          "$openssl3" cms -encrypt -binary -aes-256-gcm -in "$work/qa.tar" -outform DER \
+            -out build/qa-transport/pivot-qa-0819.cms -recip "$QA_CERT" \
+            -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
+          test -s build/qa-transport/pivot-qa-0819.cms
+      - name: Upload encrypted transport only
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pivot-0.8.19-QA-encrypted
+          path: build/qa-transport/pivot-qa-0819.cms
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
