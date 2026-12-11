@@ -93,7 +93,8 @@ struct TrainingDurationPrediction: Codable, Equatable {
                       .filter { $0.isAdditional != true && $0.resolvedKind != .warmup }
                   return log.skipped != true && required.count == log.exercise.sets
                       && log.sets.allSatisfy {
-                          $0.done && $0.canComplete(log.exercise) && $0.recordedLate != true && $0.retroactiveRecordedAt == nil
+                          $0.done && $0.canComplete(log.exercise) && $0.recordedLate != true
+                              && $0.retroactiveRecordedAt == nil && $0.reassignment == nil
                       }
               }) else { return nil }
         return end.timeIntervalSince(session.start) / 60

@@ -56,6 +56,11 @@ private struct WorkoutSetOptionsTarget: Identifiable {
     let id: UUID
 }
 
+private struct WorkoutReassignmentTarget: Identifiable {
+    let id: UUID
+    let sourceID: String
+}
+
 struct TrainingView: View {
     @EnvironmentObject var store: PivotStore
     var event: CalendarItem? = nil
@@ -76,6 +81,37 @@ struct TrainingView: View {
     var library: TrainingLibrary { store.data.training ?? TrainingLibrary() }
 
     #if DEBUG && targetEnvironment(simulator)
+    @MainActor private func installReassignmentFixture() async {
+        let start = Date().addingTimeInterval(-3600)
+        let source = TrainingExercise(id: "qa-move-source", name: "Press QA", sets: 1, reps: "8", restSeconds: 30, coachNotes: "")
+        let destination = TrainingExercise(id: "qa-move-target", name: "Row QA", sets: 1, reps: "8", restSeconds: 45, coachNotes: "")
+        let day = TrainingDay(id: "qa-move-day", name: "Seduta QA", exercises: [source, destination])
+        let plan = TrainingPlan(payload: .init(formatVersion: 1, name: "Scheda QA", days: [day]))
+        let base = TrainingLibrary(plans: [plan], activePlanID: plan.id)
+        var open = base.makeSession(plan: plan, day: day, eventID: nil, now: start)
+        open.id = UUID(uuidString: "9029FA01-6A61-4509-9A96-C74F89053631")!
+        open.dayName = "Attiva QA"
+        open.exercises[0].sets[0].kg = 22.5
+        open.exercises[0].sets[0].reps = 8
+        open.exercises[0].sets[0].done = true
+        open.exercises[0].sets[0].completedAt = start.addingTimeInterval(60)
+        open.exercises[0].sets[0].note = "Nota attiva sintetica"
+        var closed = base.makeSession(plan: plan, day: day, eventID: nil, now: start.addingTimeInterval(-3600))
+        closed.id = UUID(uuidString: "9029FA01-6A61-4509-9A96-C74F89053632")!
+        closed.dayName = "Terminata QA"
+        closed.end = closed.start.addingTimeInterval(900)
+        closed.exercises[0].sets[0].kg = 32.5
+        closed.exercises[0].sets[0].reps = 7
+        closed.exercises[0].sets[0].done = true
+        closed.exercises[0].sets[0].completedAt = closed.start.addingTimeInterval(60)
+        closed.exercises[0].sets[0].note = "Nota storica sintetica"
+        var library = base
+        library.sessions = [open, closed]
+        guard (try? library.validate()) != nil, store.change({ $0.training = library }) else { return }
+        guard await store.flushWorkoutChanges() else { return }
+        message = "Due sessioni QA pronte"
+    }
+
     private func installCalendarLinkFixture() {
         let exercise = TrainingExercise(id: "fixture-link-press", name: "Press test", sets: 2,
                                         reps: "8", restSeconds: 30, coachNotes: "")
@@ -103,6 +139,11 @@ struct TrainingView: View {
         PivotScreen {
             PivotHeader(title: "Il tuo allenamento", subtitle: "La scheda del personal, i tuoi carichi, i tuoi progressi.")
             #if DEBUG && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("--interaction-test"),
+               ProcessInfo.processInfo.arguments.contains("--training-set-reassignment-test") {
+                Button("Prepara sessioni QA") { Task { await installReassignmentFixture() } }
+                    .accessibilityIdentifier("set-reassignment-qa-fixture")
+            }
             if ProcessInfo.processInfo.arguments.contains("--interaction-test"),
                ProcessInfo.processInfo.arguments.contains("--training-calendar-link-test") {
                 Button("Prepara evento e scheda TEST") { installCalendarLinkFixture() }
@@ -339,7 +380,7 @@ struct TrainingView: View {
                 ForEach(library.sessions.sorted { $0.start > $1.start }.prefix(20)) { session in
                     NavigationLink(value: WorkoutRoute.session(.init(id: session.id, setID: nil))) {
                         PivotCard { ActionRow(title: session.dayName, subtitle: "\(PivotDate.shortDate(session.start)) · \(session.end == nil ? "in corso" : "terminato")", icon: "clock.arrow.circlepath") }
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).accessibilityIdentifier("workout-recent-\(session.id.uuidString)")
                 }
             }
             if let message { Text(message).font(.subheadline).foregroundStyle(PivotTheme.amber).accessibilityIdentifier("training-message") }
@@ -738,6 +779,9 @@ struct TrainingSessionView: View {
     @State private var applyToPlan = false
     @State private var revealedSetID: UUID?
     @State private var setOptions: WorkoutSetOptionsTarget?
+    @State private var pendingReassignment: WorkoutReassignmentTarget?
+    @State private var reassignment: WorkoutReassignmentTarget?
+    @State private var reassignmentRefresh: [TrainingExerciseLog]?
     @State private var savingSetOptions = false
     @State private var setOptionsError: String?
     @State private var expandedRecordSetID: UUID?
@@ -851,15 +895,27 @@ struct TrainingSessionView: View {
                     .id(session.id)
             }
             .onChange(of: session.id) { _, _ in exerciseSearch = ExerciseSearchState() }
-            .onDisappear { startTask?.cancel(); save() }
-            .onChange(of: scenePhase) { _, phase in if phase != .active { save() } }
+            .onDisappear {
+                startTask?.cancel()
+                if reassignment == nil && pendingReassignment == nil { save() }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active && reassignment == nil && pendingReassignment == nil { save() }
+            }
             .sheet(isPresented: $sharing) { if let export { TrainingReportPreview(url: export) } }
-            .sheet(item: $setOptions) { target in
+            .sheet(item: $setOptions, onDismiss: presentPendingReassignment) { target in
                 if let location = setLocation(target.id) {
                     setOptionsSheet(exerciseIndex: location.exercise, setIndex: location.set)
                 }
             }
-            .onChange(of: session.exercises) { previous, _ in
+            .sheet(item: $reassignment) { target in reassignmentSheet(target) }
+            .onChange(of: session.exercises) { previous, current in
+                // The correction already committed through the local store. An
+                // observer must not react as if a new live set just completed.
+                if let refresh = reassignmentRefresh {
+                    reassignmentRefresh = nil
+                    if refresh == current { return }
+                }
                 TrainingRecovery.extendForNewFailure(in: &session, previous: previous)
                 if hasStarted { save() }
             }
@@ -1268,6 +1324,16 @@ struct TrainingSessionView: View {
                 .accessibilityIdentifier("delete-set-\(exercise.id)-\(setIndex)")
             }
             VStack(alignment: .leading, spacing: 5) {
+                if set.reassignedResultID != nil && !set.isResolved {
+                    Text("Risultato spostato · prescrizione invariata")
+                        .font(.caption).foregroundStyle(PivotTheme.muted)
+                        .accessibilityIdentifier("set-reassignment-source-\(exercise.id)-\(setIndex)")
+                }
+                if set.reassignment != nil && set.done {
+                    Text("Risultato riassegnato · " + TrainingReports.performance(set, exercise: exercise))
+                        .font(.caption).foregroundStyle(PivotTheme.muted)
+                        .accessibilityIdentifier("set-reassignment-result-\(exercise.id)-\(setIndex)")
+                }
                 if target != nil, let label = TrainingIntensityPresentation.workoutTarget(set, exercise: exercise) {
                     Text("Previsto · \(label)")
                         .font(.caption).foregroundStyle(PivotTheme.muted)
@@ -1554,6 +1620,15 @@ struct TrainingSessionView: View {
                         }
                     }
                 }
+                if hasStarted && set.done && set.skipped != true {
+                    Section("Correggi registrazione") {
+                        Button("Sposta in un altro esercizio") {
+                            Task { await beginSetReassignment(set.id, sourceID: exercise.id) }
+                        }
+                        .disabled(store.locked || store.isRestoring || savingSetOptions)
+                        .accessibilityIdentifier("set-reassignment-open")
+                    }
+                }
                 Section("Schermata di blocco") {
                     Button("Usa questa serie nei controlli") {
                         guard save() else { return }
@@ -1581,6 +1656,39 @@ struct TrainingSessionView: View {
         }
         .presentationDetents([.medium, .large])
     }
+    @MainActor private func beginSetReassignment(_ setID: UUID, sourceID: String) async {
+        guard hasStarted, setOptions?.id == setID, !savingSetOptions, !store.locked, !store.isRestoring else { return }
+        savingSetOptions = true
+        setOptionsError = nil
+        defer { savingSetOptions = false }
+        let stored = store.data.training?.sessions.first { $0.id == session.id }
+        if stored != session && !save() {
+            setOptionsError = message ?? "Salva le modifiche della serie prima di spostarla."
+            return
+        }
+        guard await store.flushWorkoutChanges() else {
+            setOptionsError = "Le modifiche non sono ancora su disco. Riprova il salvataggio prima di spostare la serie."
+            return
+        }
+        guard setOptions?.id == setID else { return }
+        pendingReassignment = .init(id: setID, sourceID: sourceID)
+        setOptions = nil
+    }
+
+    private func reassignmentSheet(_ target: WorkoutReassignmentTarget) -> some View {
+        TrainingSetReassignmentSheet(sessionID: session.id, sourceID: target.sourceID, setID: target.id) { saved in
+            let refreshed = Self.markingSetOrigins(saved)
+            if session.exercises != refreshed.exercises { reassignmentRefresh = refreshed.exercises }
+            session = refreshed
+        }
+    }
+
+    private func presentPendingReassignment() {
+        guard let target = pendingReassignment else { return }
+        pendingReassignment = nil
+        reassignment = target
+    }
+
     @MainActor private func finishSetOptions(_ setID: UUID) async {
         guard setOptions?.id == setID, !savingSetOptions else { return }
         guard hasStarted else { setOptions = nil; return }

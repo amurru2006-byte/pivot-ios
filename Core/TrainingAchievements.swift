@@ -23,7 +23,7 @@ enum TrainingRecords {
     static func maximum(_ set: TrainingSet, exercise: TrainingExercise) -> Double? {
         guard set.done, set.skipped != true, set.resolvedKind != .warmup, !exercise.usesDuration, !exercise.excludesStrengthMetrics,
               !isAssisted(exercise),
-              !(exercise.separateSides == true && (set.prescription != nil || set.leftReps != nil || set.rightReps != nil)),
+              !(exercise.separateSides == true && (set.prescription != nil || set.hasRecordedRepSides || set.reassignment != nil)),
               set.canComplete(exercise) else { return nil }
         return ExerciseProgress.estimatedMax(set)
     }

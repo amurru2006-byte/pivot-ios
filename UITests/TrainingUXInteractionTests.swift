@@ -6,11 +6,11 @@ final class TrainingUXInteractionTests: XCTestCase {
         super.tearDown()
     }
 
-    private func startGym(layout: Bool = false, extraArguments: [String] = []) -> XCUIApplication {
+    private func startGym(layout: Bool = false, extraArguments: [String] = [], fixtureID: String? = nil) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--interaction-test", "--training-test", "--training-ux-test"] + extraArguments
-        app.launchEnvironment["PIVOT_QA_TRAINING_ID"] = UUID().uuidString
+        app.launchEnvironment["PIVOT_QA_TRAINING_ID"] = fixtureID ?? UUID().uuidString
         if layout { app.launchArguments.append("--training-layout-test") }
         app.launch()
         let gym = app.tabBars.buttons["Palestra"]
@@ -28,7 +28,7 @@ final class TrainingUXInteractionTests: XCTestCase {
     }
 
     private func tap(_ element: XCUIElement, in app: XCUIApplication) {
-        scrollControlIntoView(element, in: app)
+        if !element.isHittable { scrollControlIntoView(element, in: app) }
         XCTAssertTrue(element.isHittable)
         element.tap()
     }
@@ -58,6 +58,84 @@ final class TrainingUXInteractionTests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 8))
         confirm.tap()
         XCTAssertTrue(app.navigationBars["Importazione"].waitForNonExistence(timeout: 15))
+    }
+
+    func testLiveRecordedSetMoveRequiresConfirmationAndDoesNotDuplicate() {
+        let app = startGym(extraArguments: ["--training-set-reassignment-test"])
+        tap(app.buttons["set-reassignment-qa-fixture"], in: app)
+        tap(app.buttons["workout-recent-9029FA01-6A61-4509-9A96-C74F89053631"], in: app)
+        XCTAssertTrue(app.staticTexts["Allenamento in corso"].exists)
+
+        previewSetMove(in: app, expectedLoad: "22.5", expectedReps: "8 Reps")
+        app.navigationBars["Sposta serie"].buttons["Annulla"].tap()
+        XCTAssertTrue(app.navigationBars["Sposta serie"].waitForNonExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts["set-reassignment-source-qa-move-source-0"].exists)
+        XCTAssertEqual(app.buttons["set-done-qa-move-source-0"].value as? String, "Fatta")
+
+        previewSetMove(in: app, expectedLoad: "22.5", expectedReps: "8 Reps")
+        confirmSetMove(in: app)
+        assertMovedSet(in: app, expectedLoad: "22.5", expectedReps: "8 Reps")
+        XCTAssertTrue(app.staticTexts["Allenamento in corso"].exists)
+    }
+
+    func testClosedRecordedSetMovePersistsWithoutDuplicatingResult() {
+        let app = launchReassignmentHistoryFixture()
+        tap(app.buttons["set-reassignment-qa-fixture"], in: app)
+        openReassignmentHistoryWorkout(in: app)
+        previewSetMove(in: app, expectedLoad: "32.5", expectedReps: "7 Reps")
+        confirmSetMove(in: app)
+        assertMovedSet(in: app, expectedLoad: "32.5", expectedReps: "7 Reps")
+    }
+
+    // The focused job runs this exact case in a fresh xcodebuild after a
+    // simulator shutdown. Never reseed or re-apply the correction here.
+    func testClosedRecordedSetMoveSurvivesFreshAppAndSimulatorLaunch() {
+        let app = launchReassignmentHistoryFixture()
+        openReassignmentHistoryWorkout(in: app)
+        assertMovedSet(in: app, expectedLoad: "32.5", expectedReps: "7 Reps")
+    }
+
+    private func launchReassignmentHistoryFixture() -> XCUIApplication {
+        startGym(extraArguments: ["--training-set-reassignment-test"], fixtureID: "7213BD53-106B-4A5C-B161-C0025B8E48C1")
+    }
+
+    private func openReassignmentHistoryWorkout(in app: XCUIApplication) {
+        let closedRow = app.buttons["workout-recent-9029FA01-6A61-4509-9A96-C74F89053632"]
+        tap(closedRow, in: app)
+        XCTAssertTrue(app.staticTexts["Allenamento terminato"].exists)
+    }
+
+    private func previewSetMove(in app: XCUIApplication, expectedLoad: String, expectedReps: String) {
+        // The real set-options item opens the real correction modal only
+        // after the options modal finishes dismissal.
+        tap(app.buttons["set-options-qa-move-source-0"], in: app)
+        tap(app.buttons["set-reassignment-open"], in: app)
+        XCTAssertTrue(app.navigationBars["Sposta serie"].waitForExistence(timeout: 20))
+        tap(app.buttons["set-reassignment-existing-qa-move-target"], in: app)
+        tap(app.buttons["set-reassignment-preview"], in: app)
+        let preview = app.staticTexts["set-reassignment-preview-result"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 12))
+        XCTAssertTrue(preview.label.replacingOccurrences(of: ",", with: ".").contains(expectedLoad))
+        XCTAssertTrue(preview.label.contains(expectedReps))
+    }
+
+    private func confirmSetMove(in app: XCUIApplication) {
+        tap(app.buttons["set-reassignment-confirm"], in: app)
+        XCTAssertTrue(app.navigationBars["Sposta serie"].waitForNonExistence(timeout: 20))
+    }
+
+    private func assertMovedSet(in app: XCUIApplication, expectedLoad: String, expectedReps: String) {
+        let origin = app.staticTexts["set-reassignment-source-qa-move-source-0"]
+        scrollControlIntoView(origin, in: app)
+        XCTAssertTrue(origin.exists)
+        XCTAssertEqual(app.buttons["set-done-qa-move-source-0"].value as? String, "Da fare")
+        let moved = app.staticTexts["set-reassignment-result-qa-move-target-1"]
+        scrollControlIntoView(moved, in: app)
+        XCTAssertTrue(moved.exists)
+        XCTAssertTrue(moved.label.replacingOccurrences(of: ",", with: ".").contains(expectedLoad))
+        XCTAssertTrue(moved.label.contains(expectedReps))
+        XCTAssertEqual(app.buttons["set-done-qa-move-target-1"].value as? String, "Fatta")
+        XCTAssertFalse(app.buttons["set-options-qa-move-target-2"].exists)
     }
 
     func testCalendarWorkoutAsksForDayAndRequiresLocalConfirmation() {

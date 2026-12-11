@@ -1,27 +1,46 @@
 name: Pivot Palestra Workout Fixes
 on:
   push:
-    branches: ['codex/pivot-palestra-workout-fixes']
+    branches:
+      - codex/pivot-palestra-workout-fixes
+      - codex/pivot-palestra-workout-fixes-ci-v3
+      - codex/pivot-palestra-workout-fixes-ci-rounds
+  workflow_dispatch:
+    inputs:
+      ui_scope:
+        description: Isolated simulator scope; run another scope separately when needed
+        required: true
+        default: reassignment
+        type: choice
+        options:
+          - reassignment
+          - v3-extra
+          - rounds
 permissions:
   contents: read
 jobs:
   forecast-core:
     runs-on: macos-15-intel
-    timeout-minutes: 90
+    timeout-minutes: 105
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Run targeted structured workout Core tests
+      - name: Run targeted structured workout and reassignment Core tests
         shell: bash
         run: |
           set -o pipefail
-          swift test --filter TrainingStructuredProgrammingTests 2>&1 | tee forecast-core.log
+          swift test --filter 'TrainingStructuredProgrammingTests|TrainingSetReassignmentTests' 2>&1 | tee forecast-core.log
           grep -Eq 'Executed [1-9][0-9]* tests?, with 0 failures' forecast-core.log
           grep -Eq 'testAdditionalRoundAndWorkingSetKeepTargetsAndNoCompletedData.* passed' forecast-core.log
           grep -Eq 'testExtraMovementInStructuredSessionDoesNotRevisePlan.* passed' forecast-core.log
+          grep -Eq 'testAtomicHistoryMovePreservesActualsAndExcludesOnlyUnreliableTime.* passed' forecast-core.log
+          grep -Eq 'testUnknownSideIsNotInventedAndManualSideUpdatesStatisticsWithoutDoubleCounting.* passed' forecast-core.log
+          grep -Eq 'testActiveCanAddNewOccurrenceButCannotSilentlyCancelAffectedRecovery.* passed' forecast-core.log
+          grep -Eq 'testTimedMovePreservesAggregateButUsesExplicitSideDurationOnlyOnce.* passed' forecast-core.log
+          grep -Eq 'testStructuredClosedRoundKeepsOriginalSequenceAndEncryptedRestore.* passed' forecast-core.log
       - name: Compile Pivot for iPhone Simulator
         shell: bash
         run: |
@@ -37,7 +56,10 @@ jobs:
             CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- \
             CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
             "CODE_SIGN_ENTITLEMENTS=$PWD/Scripts/simulator-keychain.entitlements" build-for-testing
-      - name: Verify the iPhone Simulator journeys in isolated launches
+      - name: Verify the chosen iPhone Simulator journeys in isolated launches
+        timeout-minutes: 75
+        env:
+          UI_SCOPE: ${{ inputs.ui_scope }}
         shell: bash
         run: |
           set -o pipefail
@@ -71,9 +93,42 @@ jobs:
             grep -Eq "Test Case .* $exact.* passed|Test Case .*\\.$exact.* passed" "build/block3/$label.log" &&
             grep -Eq '^\*\* TEST (EXECUTE )?SUCCEEDED \*\*$' "build/block3/$label.log"
           }
-          # Both round UI cases passed on the same application code in run 48771581831.
-          # Recheck the remaining V3 journey, on the same persisted simulated phone
-          # but in two separate xcodebuild processes with a powered-off app between them.
-          verify_ui TrainingGuideInteractionTests/testLiveV3WorkoutAddsCatalogExerciseWithoutInventingTarget WorkoutExtraV3
-          restart_sim
-          verify_ui TrainingGuideInteractionTests/testV3ExtraSurvivesFreshAppAndSimulatorLaunch WorkoutExtraV3Restore
+          if [[ -z "$UI_SCOPE" ]]; then
+            # Explicit QA refs also work while this workflow is absent from
+            # the default branch and GitHub cannot dispatch it manually.
+            case "$GITHUB_REF_NAME" in
+              codex/pivot-palestra-workout-fixes-ci-v3) UI_SCOPE=v3-extra ;;
+              codex/pivot-palestra-workout-fixes-ci-rounds) UI_SCOPE=rounds ;;
+              *) UI_SCOPE=reassignment ;;
+            esac
+          fi
+          case "$UI_SCOPE" in
+            reassignment)
+              failed=0
+              verify_ui TrainingUXInteractionTests/testLiveRecordedSetMoveRequiresConfirmationAndDoesNotDuplicate WorkoutReassignmentLive || failed=1
+              restart_sim
+              if verify_ui TrainingUXInteractionTests/testClosedRecordedSetMovePersistsWithoutDuplicatingResult WorkoutReassignmentHistory; then
+                restart_sim
+                verify_ui TrainingUXInteractionTests/testClosedRecordedSetMoveSurvivesFreshAppAndSimulatorLaunch WorkoutReassignmentRestore || failed=1
+              else
+                echo "History restore requires the successful persisted correction from the preceding isolated run."
+                failed=1
+              fi
+              exit "$failed"
+              ;;
+            v3-extra)
+              # These exact tests share their dedicated disk store, not an
+              # xcodebuild process or a live app or simulator.
+              verify_ui TrainingGuideInteractionTests/testLiveV3WorkoutAddsCatalogExerciseWithoutInventingTarget WorkoutExtraV3
+              restart_sim
+              verify_ui TrainingGuideInteractionTests/testV3ExtraSurvivesFreshAppAndSimulatorLaunch WorkoutExtraV3Restore
+              ;;
+            rounds)
+              failed=0
+              verify_ui TrainingUXInteractionTests/testHeavySlowDropHasOneConfirmationAndStartsRecoveryAfterTheRound WorkoutRound || failed=1
+              restart_sim
+              verify_ui TrainingUXInteractionTests/testAddedHeavySlowRoundHasOneConfirmationAndNoInternalTimer WorkoutRoundAdd || failed=1
+              exit "$failed"
+              ;;
+            *) echo "Unexpected simulator scope"; exit 1 ;;
+          esac
