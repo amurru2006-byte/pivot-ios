@@ -171,6 +171,9 @@ enum TrainingSetReassignment {
         }
         if revised.end != nil, revised.rest?.setID == setID { revised.rest = nil }
         revised.updatedAt = now
+        // Reject out-of-range manual fields before showing a confirmable preview.
+        do { try TrainingLibrary(sessions: [revised]).validate() }
+        catch { throw CorrectionError.invalidEntry }
 
         let haveSides = target.exercise.usesDuration
             ? (moved.leftSeconds != nil || moved.rightSeconds != nil)
@@ -190,9 +193,9 @@ enum TrainingSetReassignment {
         else { throw CorrectionError.missingSession }
         guard library.sessions[index] == preview.expected else { throw CorrectionError.stale }
         library.sessions[index] = preview.proposed
-        if preview.proposed.end != nil {
-            library.achievements = TrainingRecords.reconciled(library: library, profile: data.strengthProfile, now: preview.proposed.updatedAt)
-        }
+        // A visible live PR may already refer to the wrong movement. Reconcile
+        // existing achievements without manufacturing a new celebration.
+        library.achievements = TrainingRecords.reconciled(library: library, profile: data.strengthProfile, now: preview.proposed.updatedAt)
         try library.validate()
         var copy = data
         copy.training = library

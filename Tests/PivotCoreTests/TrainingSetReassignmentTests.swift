@@ -109,6 +109,29 @@ final class TrainingSetReassignmentTests: XCTestCase {
                                                                  destination: .add(movement("hold", duration: true)), now: now))
     }
 
+    func testTimedMovePreservesAggregateButUsesExplicitSideDurationOnlyOnce() throws {
+        var data = AppData()
+        let old = TrainingSet(number: 1, done: true, durationSeconds: 30, completedAt: end)
+        let session = TrainingSession(planID: UUID(), dayName: "QA", calendarEventID: nil, start: start, end: end,
+                                      exercises: [.init(exercise: movement("hold-old", duration: true), sets: [old]),
+                                                  .init(exercise: movement("hold-target", unilateral: true, duration: true), sets: [.init(number: 1)])])
+        data.training = .init(sessions: [session])
+        let unknown = try TrainingSetReassignment.preview(in: session, sourceID: "hold-old", setID: old.id,
+                                                         destination: .existing("hold-target"), now: now)
+        XCTAssertTrue(unknown.sidesStillUnknown)
+        XCTAssertTrue(unknown.resultLabel.contains("30 s"))
+        let detailed = try TrainingSetReassignment.preview(in: session, sourceID: "hold-old", setID: old.id,
+                                                           destination: .existing("hold-target"),
+                                                           sides: .init(leftSeconds: 12, rightSeconds: 18), now: now)
+        let moved = try XCTUnwrap(try TrainingSetReassignment.applying(detailed, confirmed: true, to: data).training)
+        XCTAssertEqual(moved.sessions[0].exercises[1].sets.last?.durationSeconds, 30)
+        XCTAssertEqual(ExerciseProgress.calculate(exerciseID: "hold-target", library: moved).bestHold, 18)
+        XCTAssertEqual(moved.sessions[0].exercises[1].sets.last?.holdTotal, 30)
+        XCTAssertThrowsError(try TrainingSetReassignment.preview(in: session, sourceID: "hold-old", setID: old.id,
+                                                                 destination: .existing("hold-target"),
+                                                                 sides: .init(leftSeconds: 100_000), now: now))
+    }
+
     func testStructuredClosedRoundKeepsOriginalSequenceAndEncryptedRestore() throws {
         var source = movement("structured", unilateral: true)
         source.prescribedSets = TrainingRound.prescriptions(number: 1, unilateral: true)
