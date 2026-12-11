@@ -140,6 +140,33 @@ final class PivotStore: ObservableObject {
                     let client = Client(id: UUID(uuidString: "88888888-8888-4888-8888-888888888881")!, name: "Cliente Anticipi QA", rateCents: 1500)
                     data.clients = [client]
                     data.income = [IncomeEntry(id: UUID(uuidString: "88888888-8888-4888-8888-888888888882")!, clientID: client.id, clientName: client.name, date: Date().addingTimeInterval(-100), minutes: 60, amountCents: 1500)]
+                    if ProcessInfo.processInfo.arguments.contains("--mistaken-advance-test") {
+                        let stamp = Date()
+                        let source = UUID(uuidString: "72700000-0000-4000-8000-000000000001")!
+                        let lesson = UUID(uuidString: "72700000-0000-4000-8000-000000000002")!
+                        let otherID = UUID(uuidString: "72700000-0000-4000-8000-000000000003")!
+                        let other = Client(name: "Altro Contatto QA", rateCents: 3300)
+                        data.clients.append(other)
+                        data.income = [
+                            .init(id: source, clientID: client.id, clientName: client.name, date: stamp.addingTimeInterval(-8),
+                                  minutes: 60, amountCents: 1600, paidCents: 1600),
+                            .init(id: lesson, clientID: client.id, clientName: client.name, date: stamp.addingTimeInterval(-1),
+                                  minutes: 60, amountCents: 1800),
+                            .init(id: otherID, clientID: other.id, clientName: other.name, date: stamp.addingTimeInterval(-2),
+                                  minutes: 60, amountCents: 3300, paidCents: 3300)
+                        ]
+                        data.payments = [
+                            .init(id: UUID(uuidString: "72700000-0000-4000-8000-000000000011")!,
+                                  incomeID: source, clientName: client.name, date: stamp.addingTimeInterval(-7), amountCents: 1600),
+                            .init(id: UUID(uuidString: "72700000-0000-4000-8000-000000000012")!,
+                                  incomeID: source, clientName: client.name, date: stamp.addingTimeInterval(-6), amountCents: 500, kind: .advance),
+                            .init(id: UUID(uuidString: "72700000-0000-4000-8000-000000000013")!,
+                                  incomeID: source, clientName: client.name, date: stamp.addingTimeInterval(-3), amountCents: 2150, kind: .advance),
+                            .init(id: UUID(uuidString: "72700000-0000-4000-8000-000000000014")!,
+                                  incomeID: otherID, clientName: other.name, date: stamp.addingTimeInterval(-2), amountCents: 3300)
+                        ]
+                        try? IncomeSettlement.applyAvailable(clientID: client.id, at: stamp, data: &data)
+                    }
                     if ProcessInfo.processInfo.arguments.contains("--tip-debt-test") {
                         data.income.append(IncomeEntry(clientID: client.id, clientName: client.name, date: Date().addingTimeInterval(-86400), minutes: 60, amountCents: 1500))
                     }

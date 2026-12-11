@@ -71,6 +71,43 @@ final class IncomeSettlementTests: XCTestCase {
         let tip=try XCTUnwrap(d.payments.first{$0.receiptKind == .tip});try IncomeEdits.receipt(paymentID:tip.id,cents:600,data:&d)
         XCTAssertEqual(d.income.last?.amountCents,1500);XCTAssertEqual(d.income.last?.paidCents,1500)
     }
+    func testCancelsMistakenExtraWithoutChangingGenuineCashOrSettledLessons() throws {
+        var d = fixture()
+        let first = try add(&d, paid: 5100, excess: .advance)
+        let second = try add(&d, paid: 0, offset: 100)
+        let third = try add(&d, paid: 0, offset: 200)
+        let now = date.addingTimeInterval(250)
+        try IncomeSettlement.collect(incomeID: third, cents: 800, date: now, excess: .advance, data: &d)
+        let wrong = try XCTUnwrap(d.payments.last)
+        XCTAssertEqual(IncomeSettlement.available(clientID: d.clients[0].id, data: d, at: now), 1400)
+        try IncomeEdits.cancelMistakenAdvance(paymentID: wrong.id, expectedCents: 800, now: now, data: &d)
+        XCTAssertEqual(IncomeSettlement.available(clientID: d.clients[0].id, data: d, at: now), 600)
+        XCTAssertEqual(d.income.filter { [first, second, third].contains($0.id) }.map(\.outstandingCents), [0, 0, 0])
+        XCTAssertEqual(d.payments.map(\.amountCents).reduce(0, +), 5100)
+        XCTAssertEqual(d.incomeEdits?.last?.paymentID, wrong.id)
+        XCTAssertEqual(d.incomeEdits?.last?.correctedCents, 0)
+        XCTAssertNoThrow(try BackupCodec.decode(BackupCodec.encode(d)))
+    }
+
+    func testCancellingUsedMistakenAdvanceReopensOnlyUncoveredDebtAndIsAtomic() throws {
+        var d = fixture()
+        _ = try add(&d, paid: 3200, excess: .advance)
+        let wrong = try XCTUnwrap(d.payments.last)
+        let other = try add(&d, paid: 0, offset: 50, person: 1)
+        let activity = try add(&d, paid: 0, offset: 100)
+        let now = date.addingTimeInterval(200)
+        XCTAssertEqual(IncomeSettlement.applied(incomeID: activity, data: d), 1500)
+        let before = try BackupCodec.encode(d)
+        XCTAssertThrowsError(try IncomeEdits.cancelMistakenAdvance(paymentID: wrong.id, expectedCents: 999, now: now, data: &d))
+        XCTAssertEqual(try BackupCodec.encode(d), before)
+        try IncomeEdits.cancelMistakenAdvance(paymentID: wrong.id, expectedCents: wrong.amountCents, now: now, data: &d)
+        XCTAssertEqual(d.income.first { $0.id == activity }?.outstandingCents, 1500)
+        XCTAssertEqual(d.income.first { $0.id == other }?.outstandingCents, 1500)
+        XCTAssertEqual(IncomeSettlement.applied(incomeID: activity, data: d), 0)
+        XCTAssertFalse(d.payments.contains { $0.id == wrong.id })
+        XCTAssertNoThrow(try BackupCodec.decode(BackupCodec.encode(d)))
+    }
+
     func testBulkPaymentStillSettlesOldestLessonsAndRetainsExcessCredit() throws {
         var d=fixture();try add(&d,paid:0);try add(&d,paid:0,offset:100)
         XCTAssertTrue(StudentPayments.collect(clientID:d.clients[0].id,cents:3500,date:date.addingTimeInterval(200),excess:.advance,data:&d))
