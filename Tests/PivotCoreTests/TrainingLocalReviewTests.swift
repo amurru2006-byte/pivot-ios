@@ -41,6 +41,44 @@ final class TrainingLocalReviewTests: XCTestCase {
         XCTAssertTrue(review.repComparisons.isEmpty)
     }
 
+    func testTrendUsesOnlyDistinctComparableSessionsAcrossAtLeastAWeek() throws {
+        let week: TimeInterval = 7 * 86_400
+        let first = session(at: week, reps: 6)
+        let middle = session(at: 2 * week, reps: 7)
+        let now = session(at: 3 * week, reps: 8)
+        var differentTarget = session(at: 2.5 * week, reps: 14)
+        differentTarget.exercises[0].exercise.reps = "12"
+        var late = session(at: 2.8 * week, reps: 3)
+        late.exercises[0].sets[0].recordedLate = true
+        let review = try XCTUnwrap(TrainingLocalReview.make(session: now, history: [late, now, first, first, differentTarget, middle]))
+        let row = try XCTUnwrap(review.repComparisons.first)
+        XCTAssertEqual(row.observations.map(\.sessionID), [first.id, middle.id, now.id])
+        XCTAssertEqual(row.trend, .rising)
+        var corrected = middle
+        corrected.exercises[0].sets[0].reps = 10
+        let restored = try XCTUnwrap(TrainingLocalReview.make(session: now, history: [middle, corrected, first]))
+        XCTAssertEqual(restored.repComparisons.first?.observations.count, 2)
+        XCTAssertEqual(restored.repComparisons.first?.trend, .insufficient)
+    }
+
+    func testInsufficientWindowAndMixedDirectionDoNotClaimProgress() throws {
+        let week: TimeInterval = 7 * 86_400
+        let first = session(at: week, reps: 7)
+        let middle = session(at: 2 * week, reps: 9)
+        let latest = session(at: 3 * week, reps: 8)
+        let weekly = try XCTUnwrap(TrainingLocalReview.make(session: latest, history: [first, middle]))
+        XCTAssertEqual(weekly.repComparisons.first?.trend, .variable)
+        let short = try XCTUnwrap(TrainingLocalReview.make(session: session(at: 1000, reps: 9),
+            history: [session(at: 1, reps: 7), session(at: 100, reps: 8)]))
+        XCTAssertEqual(short.repComparisons.first?.trend, .insufficient)
+        var retro = latest
+        retro.retroactiveRecordedAt = latest.end
+        let recorded = try XCTUnwrap(TrainingLocalReview.make(session: retro, history: [first, middle]))
+        XCTAssertTrue(recorded.isRetroactive)
+        XCTAssertEqual(recorded.completedSets, 1)
+        XCTAssertTrue(recorded.repComparisons.isEmpty)
+    }
+
     func testReviewOnlyAppearsOnFinishedNonAbandonedSessions() {
         var value = session(at: 100, reps: 8)
         value.end = nil

@@ -17,6 +17,9 @@ struct TrainingLocalReviewCard: View {
                 Text("Serie registrate fuori tempo: \(review.lateOrRetroactiveSets).")
                     .font(.caption)
             }
+            if review.isRetroactive {
+                Text("Seduta inserita a posteriori: risultati conservati, esclusa dal confronto delle tendenze.").font(.caption)
+            }
             if review.hasInterruption {
                 Text("Sono state dichiarate interruzioni. Non sono tempo di esercizio.")
                     .font(.caption)
@@ -38,13 +41,28 @@ struct TrainingLocalReviewCard: View {
                 Text("Nessun confronto a pari carico e variante per questa seduta.")
                     .font(.caption)
             } else {
-                ForEach(review.repComparisons) { row in
-                    Text("\(row.name): \(row.currentReps) ripetizioni contro \(row.previousReps) in \(row.setsCompared) serie confrontabili.")
-                        .font(.caption)
+                DisclosureGroup("Confronti e tendenze") {
+                    ForEach(review.repComparisons) { row in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(row.name): \(row.currentReps) ripetizioni contro \(row.previousReps) in \(row.setsCompared) serie confrontabili.")
+                            Text(trendLabel(row) + " · \(row.observations.count) sedute incluse, fino a 6 settimane.")
+                                .foregroundStyle(PivotTheme.muted)
+                        }.font(.caption)
+                    }
                 }
-                Text("Confronto descrittivo, non una diagnosi né un cambio di scheda.")
+                Text("A pari carico, variante e prescrizione. Le differenze non dimostrano fatica o recupero.")
                     .font(.caption).foregroundStyle(PivotTheme.muted)
             }
+        }
+    }
+
+    private func trendLabel(_ row: TrainingLocalReview.RepComparison) -> String {
+        switch row.trend {
+        case .insufficient: "Tendenza non valutabile"
+        case .rising: "Ripetizioni in aumento"
+        case .falling: "Ripetizioni in calo"
+        case .stable: "Ripetizioni stabili"
+        case .variable: "Andamento variabile"
         }
     }
 }

@@ -10,6 +10,27 @@ struct TrainingLocalReview: Equatable {
         let setsCompared: Int
         let previousReps: Int
         let currentReps: Int
+        /// Oldest first, includes the reviewed workout. Only distinct sessions,
+        /// comparable loads, variant, effort context and complete set shape.
+        let observations: [Observation]
+
+        struct Observation: Equatable {
+            let sessionID: UUID
+            let start: Date
+            let reps: Int
+        }
+
+        enum Trend: Equatable { case insufficient, rising, falling, stable, variable }
+
+        var trend: Trend {
+            guard observations.count >= 3, let first = observations.first, let last = observations.last,
+                  last.start.timeIntervalSince(first.start) >= 7 * 86_400 else { return .insufficient }
+            let changes = zip(observations, observations.dropFirst()).map { $0.1.reps - $0.0.reps }
+            if changes.allSatisfy({ $0 == 0 }) { return .stable }
+            if changes.allSatisfy({ $0 >= 0 }) { return .rising }
+            if changes.allSatisfy({ $0 <= 0 }) { return .falling }
+            return .variable
+        }
     }
 
     let completedSets: Int
@@ -18,6 +39,7 @@ struct TrainingLocalReview: Equatable {
     let setsWithRecordedRIR: Int
     let lateOrRetroactiveSets: Int
     let hasInterruption: Bool
+    let isRetroactive: Bool
     let repComparisons: [RepComparison]
 
     static func make(session: TrainingSession, history: [TrainingSession]) -> Self? {
@@ -27,37 +49,62 @@ struct TrainingLocalReview: Equatable {
         }
         let completed = rows.filter { log, set in log.skipped != true && set.done && set.canComplete(log.exercise) }
         let skipped = rows.filter { log, set in log.skipped == true || set.skipped == true }.count
-        let earlier = history.filter { item in
-            guard item.id != session.id, let finished = item.end else { return false }
-            return finished > item.start && finished <= session.start && item.wasAbandoned != true
-        }.sorted { lhs, rhs in
-            if lhs.start == rhs.start { return lhs.id.uuidString < rhs.id.uuidString }
-            return lhs.start > rhs.start
-        }
-        let repetitions = session.exercises.compactMap { log -> RepComparison? in
-            guard let current = records(log) else { return nil }
-            for prior in earlier {
-                let matches = prior.exercises.filter { comparable($0.exercise, log.exercise) }
-                guard matches.count == 1, let previous = records(matches[0]), previous.count == current.count,
-                      zip(previous, current).allSatisfy({ pair in pair.0.kind == pair.1.kind && pair.0.load == pair.1.load }) else { continue }
-                return .init(id: log.id, name: log.exercise.name, previousSessionID: prior.id,
-                             setsCompared: current.count, previousReps: previous.reduce(0) { $0 + $1.reps },
-                             currentReps: current.reduce(0) { $0 + $1.reps })
+        let earlier = comparableHistory(history, before: session)
+        var repetitions: [RepComparison] = []
+        if eligibleForComparison(session) {
+            for log in session.exercises {
+                // Duplicate canonical movements with the same variant in one
+                // session are ambiguous, even if their row IDs differ.
+                guard session.exercises.filter({ comparable($0.exercise, log.exercise) }).count == 1,
+                      let current = records(log) else { continue }
+                let observations = earlier.lazy.compactMap { prior -> RepComparison.Observation? in
+                    let matches = prior.exercises.filter { comparable($0.exercise, log.exercise) }
+                    guard matches.count == 1, let previous = records(matches[0]), previous.count == current.count,
+                          zip(previous, current).allSatisfy({ pair in
+                              pair.0.load == pair.1.load && pair.0.prescription == pair.1.prescription
+                          }) else { return nil }
+                    return .init(sessionID: prior.id, start: prior.start, reps: previous.reduce(0) { $0 + $1.reps })
+                }.prefix(7)
+                guard let latest = observations.first else { continue }
+                let total = current.reduce(0) { $0 + $1.reps }
+                let ordered = Array(observations.reversed()) + [.init(sessionID: session.id, start: session.start, reps: total)]
+                repetitions.append(.init(id: log.id, name: log.exercise.name, previousSessionID: latest.sessionID,
+                    setsCompared: current.count, previousReps: latest.reps, currentReps: total, observations: ordered))
             }
-            return nil
         }
         return .init(completedSets: completed.count, skippedSets: skipped,
                      unloggedSets: rows.count - completed.count - skipped,
                      setsWithRecordedRIR: completed.filter { $0.1.actualRIR.map { $0.isFinite && $0 >= 0 } ?? false }.count,
                      lateOrRetroactiveSets: completed.filter { $0.1.recordedLate == true || $0.1.retroactiveRecordedAt != nil }.count,
                      hasInterruption: session.interruptions?.isEmpty == false,
-                     repComparisons: repetitions)
+                     isRetroactive: session.retroactiveRecordedAt != nil, repComparisons: repetitions)
+    }
+
+    private static func comparableHistory(_ sessions: [TrainingSession], before session: TrainingSession) -> [TrainingSession] {
+        let groups = Dictionary(grouping: sessions.filter { $0.id != session.id }, by: \.id)
+        return groups.values.compactMap { copies -> TrainingSession? in
+            guard let first = copies.first, copies.allSatisfy({ $0 == first }), let end = first.end,
+                  eligibleForComparison(first), end > first.start, end <= session.start,
+                  (0...42 * 86_400).contains(session.start.timeIntervalSince(first.start)) else { return nil }
+            return first
+        }.sorted { lhs, rhs in
+            if lhs.start == rhs.start { return lhs.id.uuidString < rhs.id.uuidString }
+            return lhs.start > rhs.start
+        }
+    }
+
+    private static func eligibleForComparison(_ session: TrainingSession) -> Bool {
+        guard let end = session.end, end > session.start,
+              session.start.timeIntervalSinceReferenceDate.isFinite,
+              end.timeIntervalSinceReferenceDate.isFinite,
+              session.wasAbandoned != true, session.retroactiveRecordedAt == nil else { return false }
+        return session.interruptions?.isEmpty ?? true
     }
 
     private struct RepRecord {
-        let kind: TrainingSetKind
         let load: Double
         let reps: Int
+        let prescription: TrainingSetPrescription?
     }
 
     /// Start narrow: ordinary bilateral loaded sets only. Do not compare
@@ -70,15 +117,23 @@ struct TrainingLocalReview: Equatable {
         let samples = working.compactMap { set -> RepRecord? in
             guard set.done, set.skipped != true, set.isAdditional != true, set.supersetGroup == nil,
                   set.resolvedKind == .working, !set.reachesFailure, set.canComplete(log.exercise),
+                  set.recordedLate != true, set.retroactiveRecordedAt == nil,
                   let load = set.externalLoadKg ?? set.kg, load.isFinite, load > 0,
                   let reps = set.reps, (1...1000).contains(reps) else { return nil }
-            return .init(kind: set.resolvedKind, load: load, reps: reps)
+            var target = set.prescription
+            // Import-generated IDs do not define comparable prescriptions.
+            // Compare explicit prescribed rep/effort/tempo and set structure, not lineage.
+            if target != nil { target?.id = Self.comparisonPrescriptionID }
+            return .init(load: load, reps: reps, prescription: target)
         }
         return samples.count == working.count ? samples : nil
     }
 
+    private static let comparisonPrescriptionID = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+
     private static func comparable(_ lhs: TrainingExercise, _ rhs: TrainingExercise) -> Bool {
         lhs.canonicalID == rhs.canonicalID && lhs.variant == rhs.variant && lhs.tempo == rhs.tempo
+            && lhs.reps == rhs.reps && lhs.restSeconds == rhs.restSeconds
             && lhs.movementPauseSeconds == rhs.movementPauseSeconds
             && lhs.movementPausePosition == rhs.movementPausePosition
     }

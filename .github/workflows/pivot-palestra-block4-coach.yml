@@ -32,7 +32,8 @@ jobs:
         run: |
           set -o pipefail
           swift test --filter 'TrainingLocalReviewTests|TrainingSleepContextTests' 2>&1 | tee coach-core.log
-          grep -Eq 'Executed 6 tests, with 0 failures' coach-core.log
+          grep -Eq 'Executed 8 tests, with 0 failures' coach-core.log
+          grep -Eq 'testTrendUsesOnlyDistinctComparableSessionsAcrossAtLeastAWeek.* passed' coach-core.log
           grep -Eq 'testBackupStripNeverLeaksStoredSleepContext.* passed' coach-core.log
       - name: Compile Pivot for iPhone Simulator
         shell: bash
