@@ -339,6 +339,7 @@ final class TrainingUXInteractionTests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 30))
         XCTAssertTrue(app.staticTexts["workout-local-review-counts"].label.contains("Serie registrate: 0"))
         XCTAssertTrue(app.staticTexts["workout-local-sleep-unavailable"].exists)
+        XCTAssertEqual(app.staticTexts["workout-local-timing"].label, "Nessun intervallo tra conferme utilizzabile.")
         XCTAssertFalse(app.staticTexts["workout-local-answer"].exists)
         tap(app.buttons["workout-local-question-effort"], in: app)
         XCTAssertTrue(app.staticTexts["workout-local-answer"].label.contains("Non è stato registrato un RIR"))

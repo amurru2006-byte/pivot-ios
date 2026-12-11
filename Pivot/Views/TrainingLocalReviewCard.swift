@@ -25,6 +25,15 @@ struct TrainingLocalReviewCard: View {
                 Text("Sono state dichiarate interruzioni. Non sono tempo di esercizio.")
                     .font(.caption)
             }
+            Text(review.timing.summary).font(.caption)
+                .accessibilityIdentifier("workout-local-timing")
+            if !review.timing.samples.isEmpty {
+                Text("L’intervallo include recupero, preparazione, esecuzione e registrazione. Non misura il recupero effettivo.")
+                    .font(.caption).foregroundStyle(PivotTheme.muted)
+            }
+            if review.timing.excluded > 0 {
+                Text("Timing non confrontabile: \(review.timing.excluded) campioni esclusi.").font(.caption)
+            }
             if let sleep {
                 Text("Sonno della notte precedente: \(sleep.sleepSeconds / 3600) h \((sleep.sleepSeconds % 3600) / 60) min.")
                     .font(.caption).accessibilityIdentifier("workout-local-sleep")

@@ -79,6 +79,57 @@ final class TrainingLocalReviewTests: XCTestCase {
         XCTAssertTrue(recorded.repComparisons.isEmpty)
     }
 
+    func testTimingPairsRealConfirmationsAndKeepsPlannedRecoverySeparate() throws {
+        var workout = timedSession()
+        let review = try XCTUnwrap(TrainingLocalReview.make(session: workout, history: []))
+        XCTAssertEqual(review.timing.samples, [.init(setID: workout.exercises[0].sets[1].id,
+                                                      plannedRecoverySeconds: 30, confirmationIntervalSeconds: 50)])
+        XCTAssertEqual(review.timing.excluded, 0)
+        workout.exercises[0].sets[0].effortTiming = .init(key: "legacy", estimatedSeconds: 25, observedSeconds: 20,
+                                                         lateSeconds: 0, eligibleForLearning: true)
+        let legacy = try XCTUnwrap(TrainingLocalReview.make(session: workout, history: []))
+        XCTAssertEqual(legacy.timing.samples.count, 1)
+        XCTAssertEqual(legacy.timing.excluded, 1)
+    }
+
+    func testTimingExcludesInvalidatedLateAndInterruptedSamples() throws {
+        var workout = timedSession()
+        let baseline = workout
+        let alterations: [(inout TrainingSession) -> Void] = [
+            { $0.retroactiveRecordedAt = $0.end },
+            { $0.durationExcluded = true },
+            { $0.exercises[0].sets[1].recordedLate = true },
+            { $0.exercises[0].sets[0].completedAt = nil },
+            { $0.exercises[0].sets[1].effortTiming?.eligibleForLearning = false },
+            { $0.exercises[0].sets[1].effortTiming?.interval = nil }
+        ]
+        for alter in alterations {
+            workout = baseline
+            alter(&workout)
+            let review = try XCTUnwrap(TrainingLocalReview.make(session: workout, history: []))
+            XCTAssertTrue(review.timing.samples.isEmpty)
+            XCTAssertEqual(review.timing.excluded, 1)
+            XCTAssertEqual(review.completedSets, 2)
+        }
+    }
+
+    private func timedSession() -> TrainingSession {
+        var workout = session(at: 100, reps: 8)
+        let prior = workout.start.addingTimeInterval(10)
+        let later = prior.addingTimeInterval(50)
+        workout.end = later.addingTimeInterval(1)
+        workout.exercises[0].sets[0].completedAt = prior
+        var next = TrainingSet(number: 2, kg: 20, reps: 8, done: true)
+        next.completedAt = later
+        next.effortTiming = .init(key: "synthetic", estimatedSeconds: 25, observedSeconds: 20,
+                                 lateSeconds: 0, eligibleForLearning: true,
+                                 interval: .init(previousConfirmation: prior, nominalRecovery: 30,
+                                                 scheduledDeadline: prior.addingTimeInterval(30), completedAt: later,
+                                                 estimatedWork: 25, earlyReadyAt: nil, exclusions: []))
+        workout.exercises[0].sets.append(next)
+        return workout
+    }
+
     func testReviewOnlyAppearsOnFinishedNonAbandonedSessions() {
         var value = session(at: 100, reps: 8)
         value.end = nil

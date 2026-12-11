@@ -33,6 +33,29 @@ struct TrainingLocalReview: Equatable {
         }
     }
 
+    struct TimingEvidence: Equatable {
+        struct Sample: Equatable {
+            let setID: UUID
+            let plannedRecoverySeconds: Int
+            let confirmationIntervalSeconds: Int
+        }
+        let samples: [Sample]
+        let excluded: Int
+
+        var summary: String {
+            guard let first = samples.first else { return "Nessun intervallo tra conferme utilizzabile." }
+            let values = samples.map(\.confirmationIntervalSeconds)
+            let planned = samples.map(\.plannedRecoverySeconds)
+            func span(_ values: [Int], fallback: Int) -> String {
+                let low = values.min() ?? fallback
+                let high = values.max() ?? fallback
+                return low == high ? "\(low) s" : "\(low)–\(high) s"
+            }
+            return "Campioni: \(samples.count) · tra conferme: \(span(values, fallback: first.confirmationIntervalSeconds)) · recupero previsto negli stessi intervalli: \(span(planned, fallback: first.plannedRecoverySeconds))."
+        }
+    }
+
+    let timing: TimingEvidence
     let completedSets: Int
     let skippedSets: Int
     let unloggedSets: Int
@@ -72,12 +95,42 @@ struct TrainingLocalReview: Equatable {
                     setsCompared: current.count, previousReps: latest.reps, currentReps: total, observations: ordered))
             }
         }
-        return .init(completedSets: completed.count, skippedSets: skipped,
+        return .init(timing: timingEvidence(for: session, completed: completed), completedSets: completed.count, skippedSets: skipped,
                      unloggedSets: rows.count - completed.count - skipped,
                      setsWithRecordedRIR: completed.filter { $0.1.actualRIR.map { $0.isFinite && $0 >= 0 } ?? false }.count,
                      lateOrRetroactiveSets: completed.filter { $0.1.recordedLate == true || $0.1.retroactiveRecordedAt != nil }.count,
                      hasInterruption: session.interruptions?.isEmpty == false,
                      isRetroactive: session.retroactiveRecordedAt != nil, repComparisons: repetitions)
+    }
+
+    private static func timingEvidence(for session: TrainingSession,
+                                       completed: [(TrainingExerciseLog, TrainingSet)]) -> TimingEvidence {
+        var samples: [TimingEvidence.Sample] = []
+        var excluded = 0
+        let validSession = eligibleForComparison(session) && session.durationExcluded != true
+        let end = session.end ?? session.start
+        let byConfirmation = Dictionary(grouping: completed.compactMap { log, set in
+            set.completedAt.map { (date: $0, log: log, set: set) }
+        }, by: { $0.date })
+        for (log, set) in completed {
+            // Existing records without a full pair of boundaries are not samples.
+            guard let timing = set.effortTiming else { continue }
+            guard validSession, timing.isValid, timing.eligibleForLearning,
+                  set.recordedLate != true, set.retroactiveRecordedAt == nil,
+                  let interval = timing.interval, interval.exclusions.isEmpty,
+                  interval.earlyReadyAt == nil, interval.recoveryChanges?.isEmpty != false,
+                  interval.previousConfirmation >= session.start, interval.completedAt <= end,
+                  interval.completedAt == set.completedAt,
+                  byConfirmation[interval.previousConfirmation]?.contains(where: {
+                      $0.log.id == log.id && $0.set.id != set.id
+                          && $0.set.recordedLate != true && $0.set.retroactiveRecordedAt == nil
+                  }) == true else { excluded += 1; continue }
+            let elapsed = interval.completedAt.timeIntervalSince(interval.previousConfirmation)
+            guard (1...172800).contains(elapsed) else { excluded += 1; continue }
+            samples.append(.init(setID: set.id, plannedRecoverySeconds: interval.nominalRecovery,
+                                 confirmationIntervalSeconds: Int(elapsed.rounded(.down))))
+        }
+        return .init(samples: samples, excluded: excluded)
     }
 
     enum LocalQuestion: String, CaseIterable, Identifiable {

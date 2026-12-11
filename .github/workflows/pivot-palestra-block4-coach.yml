@@ -35,7 +35,7 @@ jobs:
         run: |
           set -o pipefail
           swift test --filter 'TrainingLocalReviewTests|TrainingSleepContextTests|TrainingLocalPrivacyTests' 2>&1 | tee coach-core.log
-          grep -Eq 'Executed 11 tests, with 0 failures' coach-core.log
+          grep -Eq 'Executed 13 tests, with 0 failures' coach-core.log
           grep -Eq 'testPrivateWorkoutAndSleepAbsentFromFreshAndRebuiltCloudRequest.* passed' coach-core.log
       - name: Guard local review against direct transport and history dependencies
         shell: bash
@@ -46,6 +46,8 @@ jobs:
             exit 1
           fi
           grep -Eq 'testTrendUsesOnlyDistinctComparableSessionsAcrossAtLeastAWeek.* passed' coach-core.log
+          grep -Eq 'testTimingPairsRealConfirmationsAndKeepsPlannedRecoverySeparate.* passed' coach-core.log
+          grep -Eq 'testTimingExcludesInvalidatedLateAndInterruptedSamples.* passed' coach-core.log
           grep -Eq 'testBackupStripNeverLeaksStoredSleepContext.* passed' coach-core.log
       - name: Compile Pivot for iPhone Simulator
         shell: bash
