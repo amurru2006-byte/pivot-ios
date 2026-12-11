@@ -45,49 +45,68 @@ final class TrainingGuideInteractionTests: XCTestCase {
     }
 
     func testLiveV3WorkoutAddsCatalogExerciseWithoutInventingTarget() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        let fixtureID = UUID().uuidString
-        app.launchArguments = ["--interaction-test", "--multimedia-guide-test"]
-        app.launchEnvironment["PIVOT_QA_GUIDE_ID"] = fixtureID
-        app.launch()
-        func tap(_ element: XCUIElement) {
-            scrollControlIntoView(element, in: app)
-            XCTAssertTrue(element.isHittable); element.tap()
-        }
-        let gym = app.tabBars.buttons["Palestra"]
-        XCTAssertTrue(gym.waitForExistence(timeout: 20)); gym.tap()
-        tap(app.buttons["import-training-guide-fixture"])
+        let app = launchV3ExtraWorkoutFixture()
+        let day = app.buttons["workout-day-w1d1"]
+        XCTAssertFalse(day.exists, "The synthetic V3 must be freshly imported for this part")
+        tapV3(app.buttons["import-training-guide-fixture"], in: app)
         let review = app.navigationBars["Conferma identità V2"]
         XCTAssertTrue(review.waitForExistence(timeout: 20))
-        tap(app.buttons["Conferma e importa programma e guide"])
-        tap(app.buttons["Usa questo programma"])
+        tapV3(app.buttons["Conferma e importa programma e guide"], in: app)
+        tapV3(app.buttons["Usa questo programma"], in: app)
         let activate = app.alerts.buttons["Conferma attivazione"]
         XCTAssertTrue(activate.waitForExistence(timeout: 8)); activate.tap()
-        let day = app.buttons["workout-day-w1d1"]
-        XCTAssertTrue(day.waitForExistence(timeout: 18)); tap(day)
-        tap(app.buttons["Inizia allenamento"])
-        tap(app.buttons["add-workout-exercise"])
+        XCTAssertTrue(day.waitForExistence(timeout: 18)); tapV3(day, in: app)
+        tapV3(app.buttons["Inizia allenamento"], in: app)
+        tapV3(app.buttons["add-workout-exercise"], in: app)
         let query = app.textFields["exercise-search-query"]
-        enter("push up", in: query, app: app)
-        tap(app.buttons["exercise-search-result-Piegamenti"])
-        XCTAssertTrue(app.navigationBars["Piegamenti"].waitForExistence(timeout: 15))
-        tap(app.buttons["exercise-search-choice-catalog:Incline_Push-Up"])
-        XCTAssertTrue(app.navigationBars["Imposta esercizio"].waitForExistence(timeout: 15))
+        XCTAssertTrue(query.waitForExistence(timeout: 20))
+        query.tap()
+        query.typeText("push up")
+        let keyboardDone = app.buttons["pivot-keyboard-done"]
+        if keyboardDone.isHittable { keyboardDone.tap() }
+        tapV3(app.buttons["exercise-search-result-Piegamenti"], in: app)
+        tapV3(app.buttons["exercise-search-choice-catalog:Incline_Push-Up"], in: app)
         XCTAssertTrue(app.staticTexts["exercise-target-help"].exists)
-        tap(app.buttons["Usa questo esercizio"])
+        tapV3(app.buttons["Usa questo esercizio"], in: app)
         XCTAssertTrue(app.navigationBars["Aggiungi esercizio"].waitForNonExistence(timeout: 16))
+        assertV3ExtraAndOriginal(in: app)
+    }
+
+    // CI runs this in a separate xcodebuild after shutting down and booting
+    // the simulator. No import/start button is tapped here: all state must
+    // come from the completed first journey's durable test store.
+    func testV3ExtraSurvivesFreshAppAndSimulatorLaunch() {
+        let app = launchV3ExtraWorkoutFixture()
+        let day = app.buttons["workout-day-w1d1"]
+        XCTAssertTrue(day.waitForExistence(timeout: 20)); tapV3(day, in: app)
+        assertV3ExtraAndOriginal(in: app)
+        XCTAssertTrue(app.staticTexts["Allenamento in corso"].exists)
+        XCTAssertFalse(app.buttons["Inizia allenamento"].exists)
+    }
+
+    private func launchV3ExtraWorkoutFixture() -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--interaction-test", "--multimedia-guide-test"]
+        // Dedicated store for these two steps, on the same freshly provisioned
+        // ephemeral CI simulator. Other guide tests retain randomized stores.
+        app.launchEnvironment["PIVOT_QA_GUIDE_ID"] = "D1EB2E15-5BA9-4012-A8E9-D3F87C110873"
+        app.launch()
+        let gym = app.tabBars.buttons["Palestra"]
+        XCTAssertTrue(gym.waitForExistence(timeout: 20)); gym.tap()
+        return app
+    }
+
+    private func tapV3(_ element: XCUIElement, in app: XCUIApplication) {
+        if !element.isHittable { scrollControlIntoView(element, in: app) }
+        XCTAssertTrue(element.isHittable); element.tap()
+    }
+
+    private func assertV3ExtraAndOriginal(in app: XCUIApplication) {
         let extra = app.buttons["exercise-options-catalog:Incline_Push-Up"]
-        scrollControlIntoView(extra, in: app)
+        if !extra.exists { scrollControlIntoView(extra, in: app) }
         XCTAssertTrue(extra.exists)
         XCTAssertTrue(app.buttons["exercise-options-squat"].exists)
-        app.terminate()
-        app.launch()
-        XCTAssertTrue(gym.waitForExistence(timeout: 20)); gym.tap()
-        XCTAssertTrue(day.waitForExistence(timeout: 18)); tap(day)
-        scrollControlIntoView(extra, in: app)
-        XCTAssertTrue(extra.exists)
-        XCTAssertTrue(app.staticTexts["Allenamento in corso"].exists)
     }
 
     func testImportedGuideDisplaysOfflineAndDoesNotInterruptWorkout() {

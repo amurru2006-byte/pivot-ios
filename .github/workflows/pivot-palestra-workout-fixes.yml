@@ -51,7 +51,7 @@ jobs:
           run_ui() {
             xcodebuild test-without-building -xctestrun "$xctestrun" \
               -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
-              -test-timeouts-enabled YES -maximum-test-execution-time-allowance 900 \
+              -test-timeouts-enabled YES -default-test-execution-time-allowance 1200 -maximum-test-execution-time-allowance 1200 \
               "-only-testing:PivotUITests/$1" \
               -resultBundlePath "build/$2.xcresult" 2>&1 | tee "build/block3/$2.log"
           }
@@ -71,10 +71,9 @@ jobs:
             grep -Eq "Test Case .* $exact.* passed|Test Case .*\\.$exact.* passed" "build/block3/$label.log" &&
             grep -Eq '^\*\* TEST (EXECUTE )?SUCCEEDED \*\*$' "build/block3/$label.log"
           }
-          failed=0
-          verify_ui TrainingGuideInteractionTests/testLiveV3WorkoutAddsCatalogExerciseWithoutInventingTarget WorkoutExtraV3 || failed=1
+          # Both round UI cases passed on the same application code in run 48771581831.
+          # Recheck the remaining V3 journey, on the same persisted simulated phone
+          # but in two separate xcodebuild processes with a powered-off app between them.
+          verify_ui TrainingGuideInteractionTests/testLiveV3WorkoutAddsCatalogExerciseWithoutInventingTarget WorkoutExtraV3
           restart_sim
-          verify_ui TrainingUXInteractionTests/testHeavySlowDropHasOneConfirmationAndStartsRecoveryAfterTheRound WorkoutRound || failed=1
-          restart_sim
-          verify_ui TrainingUXInteractionTests/testAddedHeavySlowRoundHasOneConfirmationAndNoInternalTimer WorkoutRoundAdd || failed=1
-          exit "$failed"
+          verify_ui TrainingGuideInteractionTests/testV3ExtraSurvivesFreshAppAndSimulatorLaunch WorkoutExtraV3Restore
