@@ -7,7 +7,7 @@ struct IncomeCorrectionForm: View {
     var paymentID: UUID? = nil
     @State private var amount = ""
     @State private var message: String?
-    @State private var confirmingMistakenAdvance = false
+    @State private var mistakenAdvanceToConfirm: Int?
     private var entry: IncomeEntry? { store.data.income.first { $0.id == incomeID } }
     private var isAdvance: Bool {
         guard let paymentID else { return false }
@@ -24,7 +24,8 @@ struct IncomeCorrectionForm: View {
                             subtitle: paymentID == nil ? "Quanto era dovuto?" : "Quanto hai ricevuto in questo pagamento?")
                 if let original {
                     Text("Importo attuale: \(Money.display(original))")
-                    TextField("Importo corretto in euro", text: $amount).keyboardType(.decimalPad).accessibilityIdentifier("income-corrected-amount")
+                    TextField("Importo corretto in euro", text: $amount).keyboardType(.decimalPad)
+                        .accessibilityIdentifier("income-corrected-amount").disabled(mistakenAdvanceToConfirm != nil)
                     if !isAdvance, let entry, let value = Money.cents(from: amount) {
                         let due = paymentID == nil ? value : entry.amountCents
                         let received = paymentID == nil ? entry.paidCents : entry.paidCents - original + value
@@ -36,29 +37,37 @@ struct IncomeCorrectionForm: View {
                         }
                     }
                     if let message { Text(message).foregroundStyle(PivotTheme.amber).accessibilityIdentifier("income-correction-error") }
-                    Button("Salva correzione") { save() }.buttonStyle(PivotPrimaryButton()).accessibilityIdentifier("income-correction-save").disabled(store.locked || Money.cents(from: amount) == nil)
+                    Button("Salva correzione") { save() }.buttonStyle(PivotPrimaryButton()).accessibilityIdentifier("income-correction-save").disabled(store.locked || mistakenAdvanceToConfirm != nil || Money.cents(from: amount) == nil)
                     if isAdvance {
-                        Button("Annulla anticipo mai ricevuto", role: .destructive) { confirmingMistakenAdvance = true }
-                            .accessibilityIdentifier("income-void-mistaken-advance")
-                            .disabled(store.locked)
+                        if let expectedCents = mistakenAdvanceToConfirm {
+                            PivotCard(tint: PivotTheme.amber) {
+                                Text("Annullare l’anticipo di \(Money.display(expectedCents))?").font(.headline)
+                                Text("Solo se non hai mai ricevuto questi soldi. Pivot toglie questo incasso e ricalcola le lezioni coperte con gli altri anticipi dello stesso contatto. Non è un rimborso.")
+                                    .font(.caption).foregroundStyle(PivotTheme.muted)
+                                Button("Non modificare") { mistakenAdvanceToConfirm = nil }
+                                    .buttonStyle(PivotSecondaryButton()).accessibilityIdentifier("income-keep-mistaken-advance")
+                                Button("Conferma annullamento", role: .destructive) { cancelMistakenAdvance(expectedCents: expectedCents) }
+                                    .accessibilityIdentifier("income-confirm-mistaken-advance").disabled(store.locked)
+                            }
+                        } else {
+                            Button("Annulla anticipo mai ricevuto", role: .destructive) {
+                                message = nil
+                                mistakenAdvanceToConfirm = original
+                            }
+                            .accessibilityIdentifier("income-void-mistaken-advance").disabled(store.locked)
+                        }
                     }
                 } else { Text("Il record non è più disponibile.") }
             }.navigationTitle("Correzione")
-            .confirmationDialog("Annullare questo anticipo?", isPresented: $confirmingMistakenAdvance, titleVisibility: .visible) {
-                Button("Conferma annullamento", role: .destructive) { cancelMistakenAdvance() }
-                Button("Non modificare", role: .cancel) {}
-            } message: {
-                Text("Usa questa correzione solo se non hai mai ricevuto questi soldi. Pivot toglie questo incasso e ricalcola le lezioni coperte con gli altri anticipi dello stesso contatto. Non è un rimborso.")
-            }
             .onAppear { if let original { amount = String(format: "%.2f", Double(original) / 100) } }
             .toolbar { Button("Annulla") { dismiss() } }
         }
     }
-    private func cancelMistakenAdvance() {
-        guard !store.locked, let paymentID, let original else { return }
+    private func cancelMistakenAdvance(expectedCents: Int) {
+        guard !store.locked, let paymentID else { return }
         var next = store.data
         do {
-            try IncomeEdits.cancelMistakenAdvance(paymentID: paymentID, expectedCents: original, data: &next)
+            try IncomeEdits.cancelMistakenAdvance(paymentID: paymentID, expectedCents: expectedCents, data: &next)
             if store.change({ $0 = next }) { dismiss() }
         } catch { message = "L’anticipo non è stato modificato. Controlla di nuovo il pagamento." }
     }

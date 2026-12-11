@@ -50,17 +50,15 @@ final class IncomeAdvanceCancellationInteractionTests: XCTestCase {
         tap(wrongEdit, in: app)
         let cancelAdvance = app.buttons["income-void-mistaken-advance"]
         tap(cancelAdvance, in: app)
-        let keep = app.buttons["Non modificare"].firstMatch
-        XCTAssertTrue(keep.waitForExistence(timeout: 12))
-        keep.tap()
+        let keep = app.buttons["income-keep-mistaken-advance"]
+        tap(keep, in: app)
         XCTAssertTrue(cancelAdvance.waitForExistence(timeout: 12))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Importo attuale:")).firstMatch.exists)
 
         tap(cancelAdvance, in: app)
-        let confirm = app.buttons["Conferma annullamento"].firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 12))
-        confirm.tap()
-        XCTAssertTrue(cancelAdvance.waitForNonExistence(timeout: 20))
+        let confirm = app.buttons["income-confirm-mistaken-advance"]
+        tap(confirm, in: app)
+        XCTAssertTrue(app.navigationBars["Correzione"].waitForNonExistence(timeout: 20))
         XCTAssertTrue(app.navigationBars["Pagamento"].waitForExistence(timeout: 15))
         XCTAssertFalse(wrongEdit.exists)
         XCTAssertTrue(app.buttons["income-edit-receipt-" + cash].exists)
