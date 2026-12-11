@@ -40,6 +40,10 @@ struct SettingsView: View {
                         .accessibilityIdentifier("settings-notifications")
                     settingsLink("Backup e privacy", subtitle: "Proteggi il tuo storico", icon: "externaldrive.fill") { backupSettings }
                         .accessibilityIdentifier("settings-backup")
+                    #if DEBUG
+                    settingsLink("Riparazione guidata", subtitle: "Verifica una ricetta senza inviare i tuoi dati", icon: "wrench.and.screwdriver") { GuidedRepairReviewView() }
+                        .accessibilityIdentifier("settings-guided-repair")
+                    #endif
                     settingsLink("AI online e privacy", subtitle: "Collegamento protetto e limiti", icon: "lock.shield", wrapInScreen: false) { OnlineCoachSettingsView() }
                         .accessibilityIdentifier("settings-online")
                     settingsLink("Tragitti e Apple Maps", subtitle: "Consenso, luoghi e tempi di viaggio", icon: "map.fill", wrapInScreen: false) { TravelCalculatorView() }
