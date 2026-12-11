@@ -44,6 +44,52 @@ final class TrainingGuideInteractionTests: XCTestCase {
         scrollControlIntoView(control, in: app)
     }
 
+    func testLiveV3WorkoutAddsCatalogExerciseWithoutInventingTarget() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let fixtureID = UUID().uuidString
+        app.launchArguments = ["--interaction-test", "--multimedia-guide-test"]
+        app.launchEnvironment["PIVOT_QA_GUIDE_ID"] = fixtureID
+        app.launch()
+        func tap(_ element: XCUIElement) {
+            scrollControlIntoView(element, in: app)
+            XCTAssertTrue(element.isHittable); element.tap()
+        }
+        let gym = app.tabBars.buttons["Palestra"]
+        XCTAssertTrue(gym.waitForExistence(timeout: 20)); gym.tap()
+        tap(app.buttons["import-training-guide-fixture"])
+        let review = app.navigationBars["Conferma identità V2"]
+        XCTAssertTrue(review.waitForExistence(timeout: 20))
+        tap(app.buttons["Conferma e importa programma e guide"])
+        tap(app.buttons["Usa questo programma"])
+        let activate = app.alerts.buttons["Conferma attivazione"]
+        XCTAssertTrue(activate.waitForExistence(timeout: 8)); activate.tap()
+        let day = app.buttons["workout-day-w1d1"]
+        XCTAssertTrue(day.waitForExistence(timeout: 18)); tap(day)
+        tap(app.buttons["Inizia allenamento"])
+        tap(app.buttons["add-workout-exercise"])
+        let query = app.textFields["exercise-search-query"]
+        enter("push up", in: query, app: app)
+        tap(app.buttons["exercise-search-result-Piegamenti"])
+        XCTAssertTrue(app.navigationBars["Piegamenti"].waitForExistence(timeout: 15))
+        tap(app.buttons["exercise-search-choice-catalog:Incline_Push-Up"])
+        XCTAssertTrue(app.navigationBars["Imposta esercizio"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["exercise-target-help"].exists)
+        tap(app.buttons["Usa questo esercizio"])
+        XCTAssertTrue(app.navigationBars["Aggiungi esercizio"].waitForNonExistence(timeout: 16))
+        let extra = app.buttons["exercise-options-catalog:Incline_Push-Up"]
+        scrollControlIntoView(extra, in: app)
+        XCTAssertTrue(extra.exists)
+        XCTAssertTrue(app.buttons["exercise-options-squat"].exists)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(gym.waitForExistence(timeout: 20)); gym.tap()
+        XCTAssertTrue(day.waitForExistence(timeout: 18)); tap(day)
+        scrollControlIntoView(extra, in: app)
+        XCTAssertTrue(extra.exists)
+        XCTAssertTrue(app.staticTexts["Allenamento in corso"].exists)
+    }
+
     func testImportedGuideDisplaysOfflineAndDoesNotInterruptWorkout() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -463,7 +463,11 @@ struct ExerciseStatisticsView: View {
 
 struct ExerciseSetupView: View {
     @State var exercise: TrainingExercise
+    var allowsUnspecifiedTarget = false
     let onSelect: (TrainingExercise) -> Void
+    private var targetMissing: Bool {
+        exercise.reps.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || exercise.reps == "Da concordare"
+    }
     var body: some View {
         PivotScreen {
             if let media = ExercisePilotMedia.match(exercise) { ExercisePilotMediaCard(media: media) }
@@ -483,12 +487,23 @@ struct ExerciseSetupView: View {
                 }
                 Stepper("Serie: \(exercise.sets)", value: $exercise.sets, in: 1...30)
                 TextField("Ripetizioni / indicazioni del coach", text: Binding(get: { exercise.reps == "Da concordare" ? "" : exercise.reps }, set: { exercise.reps = $0 })).accessibilityIdentifier("exercise-repetitions")
+                if targetMissing {
+                    Text(allowsUnspecifiedTarget
+                        ? "Obiettivo facoltativo: aggiungi l’esercizio e registra le prestazioni durante la seduta."
+                        : "Indica ripetizioni, durata o istruzioni prima di aggiungere l’esercizio alla scheda.")
+                        .font(.caption).foregroundStyle(PivotTheme.muted)
+                        .accessibilityIdentifier("exercise-target-help")
+                }
                 Stepper("Recupero: \(exercise.restSeconds) sec", value: $exercise.restSeconds, in: 0...3600, step: 15)
                 Text("0 secondi = recupero non indicato; non è un consiglio di allenarti senza pausa.").font(.caption).foregroundStyle(PivotTheme.muted)
                 TextField("Note del coach", text: $exercise.coachNotes, axis: .vertical)
             }
-            Button("Usa questo esercizio") { onSelect(exercise) }.buttonStyle(PivotPrimaryButton())
-                .disabled(exercise.reps.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || exercise.reps == "Da concordare"
+            Button("Usa questo esercizio") {
+                var selected = exercise
+                if targetMissing && allowsUnspecifiedTarget { selected.reps = "Da concordare" }
+                onSelect(selected)
+            }.buttonStyle(PivotPrimaryButton())
+                .disabled((targetMissing && !allowsUnspecifiedTarget)
                     || (exercise.movementPausePosition?.count ?? 0) > 200
                     || (exercise.movementPauseSeconds.map { !$0.isFinite || !(0...60).contains($0) } ?? false))
         }.navigationTitle("Imposta esercizio")

@@ -52,12 +52,13 @@ jobs:
             xcodebuild test-without-building -xctestrun "$xctestrun" \
               -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
               -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600 \
-              "-only-testing:PivotUITests/TrainingUXInteractionTests/$1" \
+              "-only-testing:PivotUITests/$1" \
               -resultBundlePath "build/$2.xcresult" 2>&1 | tee "build/block3/$2.log"
           }
           verify_ui() {
-            local exact="$1" label="$2"
-            if ! run_ui "$exact" "$label"; then
+            local selector="$1" label="$2"
+            local exact="${selector##*/}"
+            if ! run_ui "$selector" "$label"; then
               # Retry solely if UI accessibility startup failed before any test case started.
               if ! grep -Fq 'Timed out waiting for AX loaded notification' "build/block3/$label.log" ||
                  grep -Eq '^Test Case .* started[.]' "build/block3/$label.log"; then
@@ -65,9 +66,11 @@ jobs:
               fi
               restart_sim
               label="${label}Retry"
-              run_ui "$exact" "$label"
+              run_ui "$selector" "$label"
             fi
             grep -Eq "Test Case .* $exact.* passed|Test Case .*\\.$exact.* passed" "build/block3/$label.log"
             grep -Eq '^\*\* TEST (EXECUTE )?SUCCEEDED \*\*$' "build/block3/$label.log"
           }
-          verify_ui testHeavySlowDropHasOneConfirmationAndStartsRecoveryAfterTheRound WorkoutRound
+          verify_ui TrainingGuideInteractionTests/testLiveV3WorkoutAddsCatalogExerciseWithoutInventingTarget WorkoutExtraV3
+          restart_sim
+          verify_ui TrainingUXInteractionTests/testHeavySlowDropHasOneConfirmationAndStartsRecoveryAfterTheRound WorkoutRound

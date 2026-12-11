@@ -5,6 +5,7 @@ struct ExercisePickerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Binding var search: ExerciseSearchState
+    let allowsUnspecifiedTarget: Bool
     let onSelect: (TrainingExercise) -> Void
     @State private var discovery: ExerciseDiscovery?
     @State private var equipmentOptions: [String] = []
@@ -18,8 +19,9 @@ struct ExercisePickerView: View {
     @State private var viewport = ExercisePickerViewport()
     private let topID = "exercise-search-top"
 
-    init(search: Binding<ExerciseSearchState>, onSelect: @escaping (TrainingExercise) -> Void) {
+    init(search: Binding<ExerciseSearchState>, allowsUnspecifiedTarget: Bool = false, onSelect: @escaping (TrainingExercise) -> Void) {
         _search = search
+        self.allowsUnspecifiedTarget = allowsUnspecifiedTarget
         self.onSelect = onSelect
         _scrollID = State(initialValue: search.wrappedValue.anchor)
         _restoreID = State(initialValue: search.wrappedValue.anchor)
@@ -286,7 +288,7 @@ struct ExercisePickerView: View {
     }
 
     private func setup(_ exercise: TrainingExercise) -> some View {
-        ExerciseSetupView(exercise: exercise) { selected in onSelect(selected) }
+        ExerciseSetupView(exercise: exercise, allowsUnspecifiedTarget: allowsUnspecifiedTarget) { selected in onSelect(selected) }
     }
 
     private func equipmentLabel(_ key: String) -> String { ExerciseCatalog.equipmentNames[key] ?? key }

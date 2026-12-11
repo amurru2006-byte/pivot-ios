@@ -50,9 +50,21 @@ final class TrainingStructuredProgrammingTests: XCTestCase {
         XCTAssertNil(plain.prescription?.sequenceGroupID)
         XCTAssertTrue(plain.usesPairedRepEntry(s.exercises[0].exercise))
         XCTAssertEqual(plain.leftLoadKg, 36)
-        XCTAssertEqual(plain.rightReps, 10)
+        XCTAssertEqual(plain.prescription?.targetReps, 10)
+        XCTAssertNil(plain.rightReps)
         XCTAssertFalse(plain.done)
         XCTAssertEqual(s.prescriptionSnapshot, before)
+        lib.sessions = [s]
+        try lib.validate()
+    }
+
+    func testLegacyCombinedAdditionalResultsRemainReadableAndValid() throws {
+        var lib = try library(program(.round))
+        var s = try session(lib)
+        let old = TrainingSet(number: 5, kg: 22, reps: 6, done: true, isAdditional: true)
+        XCTAssertFalse(old.usesPairedRepEntry(s.exercises[0].exercise))
+        XCTAssertTrue(old.canComplete(s.exercises[0].exercise))
+        s.exercises[0].sets.append(old)
         lib.sessions = [s]
         try lib.validate()
     }

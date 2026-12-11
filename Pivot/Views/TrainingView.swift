@@ -845,7 +845,9 @@ struct TrainingSessionView: View {
                 TrainingConcernEditor(target: target, additionalExercises: session.exercises.map(\.exercise))
             }
             .sheet(isPresented: $selectingExercise) {
-                ExercisePickerView(search: $exerciseSearch) { exercise in changeExercise(exercise); selectingExercise = false }
+                ExercisePickerView(search: $exerciseSearch, allowsUnspecifiedTarget: replacementID == nil && !applyToPlan) { exercise in
+                    changeExercise(exercise); selectingExercise = false
+                }
                     .id(session.id)
             }
             .onChange(of: session.id) { _, _ in exerciseSearch = ExerciseSearchState() }

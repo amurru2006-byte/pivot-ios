@@ -134,15 +134,13 @@ enum TrainingSessionAdjustments {
         set.prescribedLoadKg = load
         if exercise.usesDuration {
             if exercise.weightedHold == true { set.externalLoadKg = load }
-            if exercise.separateSides == true {
-                set.leftSeconds = target.targetDurationSeconds; set.rightSeconds = target.targetDurationSeconds
-            } else { set.durationSeconds = target.targetDurationSeconds }
         } else if exercise.separateSides == true {
-            if target.side != .right { set.leftLoadKg = load; set.leftReps = target.targetReps }
-            if target.side != .left { set.rightLoadKg = load; set.rightReps = target.targetReps }
+            if target.side != .right { set.leftLoadKg = load }
+            if target.side != .left { set.rightLoadKg = load }
         } else {
-            set.kg = load; set.reps = target.targetReps
+            set.kg = load
         }
+        // Reps and seconds are targets on the prescription, not recorded work.
         return set
     }
 

@@ -196,7 +196,7 @@ struct TrainingSet: Codable, Identifiable, Equatable {
     func usesPairedRepEntry(_ exercise: TrainingExercise) -> Bool {
         guard exercise.separateSides == true, !exercise.usesDuration else { return false }
         let hasSideData = leftReps != nil || rightReps != nil || leftLoadKg != nil || rightLoadKg != nil
-        let legacyScalar = isAdditional != true && prescription == nil && !hasSideData && (kg != nil || reps != nil)
+        let legacyScalar = prescription == nil && !hasSideData && (kg != nil || reps != nil)
         return !legacyScalar
     }
     func showsStandardLoadField(_ exercise: TrainingExercise) -> Bool {
