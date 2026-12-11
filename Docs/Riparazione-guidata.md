@@ -1,7 +1,7 @@
 # Riparazione guidata
 
-La verifica ha una schermata di collaudo in **Impostazioni → Riparazione guidata**.
-Non esporta dati e non consente ancora di applicare la correzione. L’invio di un
+Il percorso di collaudo (solo DEBUG) si trova in **Impostazioni → Riparazione guidata**.
+L’unica correzione supportata annulla un anticipo registrato per errore. L’invio di un
 backup completo in chat non fa parte del flusso. Il backup cifrato di emergenza
 resta privato e separato.
 
@@ -20,20 +20,22 @@ importi, URL, comandi, script, sostituzioni o operazioni in sequenza. Non
 incollare password o dati personali. L’input della schermata non viene salvato,
 registrato nei log o inviato in rete.
 
-## Collegamento alla mutazione finanziaria
+## Uso locale
 
-1. Integrare solo dopo il collaudo di `IncomeEdits.cancelMistakenAdvance` dal
-   ramo Entrate, senza duplicare la logica o modificare lo storico per inferenza.
-2. Far scegliere nell’app il singolo anticipo realmente mai ricevuto. La
-   ricetta non sceglie persone, lezioni, importi o ricevute.
-3. Preparare i cambiamenti su una copia locale, mostrando l’incasso annullato,
-   le eventuali lezioni che tornano da saldare e il credito prima/dopo. Non
-   confondere un errore di registrazione con un rimborso.
-4. Richiedere conferma esplicita sullo snapshot del record e delle modifiche
-   mostrate. Se nel frattempo cambia il registro, annullare, ricalcolare e
-   mostrare una nuova anteprima. Convalidare il backup round-trip prima del
-   salvataggio atomico; mantenere traccia locale e una via di recupero.
-5. Verificare insieme con dati sintetici: rifiuto di input sconosciuti,
-   annullamento della conferma, salvataggio, persistenza dopo riavvio, backup,
-   ripristino e sicurezza del percorso. La versione di verifica non sostituisce
-   mai l’intero stato dell’app.
+1. Incollare la ricetta e toccare **Verifica ricetta** oppure **Fine** sulla
+   tastiera. La ricetta non sceglie persone, lezioni, importi o ricevute.
+2. Scegliere dentro Pivot un singolo anticipo realmente mai ricevuto. Un rimborso
+   reale non è una correzione di registrazione.
+3. Controllare l'anticipo, l'incassato e il credito prima/dopo, e le lezioni
+   eventualmente interessate. **Annulla anteprima** non modifica dati.
+4. **Conferma correzione** ripete la transazione Entrate sui dati attuali e
+   conserva la traccia locale. Se il registro è cambiato, non modifica nulla e
+   serve una nuova anteprima. I risultati della convalida su copia non
+   sostituiscono il database.
+
+Non c’è un undo automatico: prima di una correzione incerta, conservare il backup
+cifrato in **Impostazioni → Backup e privacy** e verificare la selezione. Il
+ripristino integrale resta una funzione separata; può sostituire le modifiche
+successive al backup e non va usato automaticamente per una singola correzione.
+Il formato e il ricalcolo si verificano solo con dati sintetici. Nessun dato del
+registro è esportato, non c’è un comando generico e la schermata resta DEBUG.

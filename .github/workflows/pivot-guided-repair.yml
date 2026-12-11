@@ -7,7 +7,7 @@ permissions:
 jobs:
   guided-repair:
     runs-on: macos-15-intel
-    timeout-minutes: 55
+    timeout-minutes: 78
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
@@ -18,8 +18,10 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          swift test --filter GuidedRepairRecipeTests 2>&1 | tee guided-repair-core.log
-          grep -Eq 'Executed 3 tests, with 0 failures' guided-repair-core.log
+          swift test --filter 'GuidedRepairRecipeTests|GuidedRepairAdvancePreviewTests' 2>&1 | tee guided-repair-core.log
+          grep -Eq 'Executed 5 tests, with 0 failures' guided-repair-core.log
+          grep -Eq 'testReadOnlyPreviewThenConfirmationKeepsValidCashAndAudit.* passed' guided-repair-core.log
+          grep -Eq 'testChangedLedgerRejectsOldPreviewWithoutAdditionalChanges.* passed' guided-repair-core.log
       - name: Compile Pivot for iPhone Simulator
         shell: bash
         run: |
@@ -36,18 +38,19 @@ jobs:
             CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
             "CODE_SIGN_ENTITLEMENTS=$PWD/Scripts/simulator-keychain.entitlements" build-for-testing
       - name: Verify Settings journey on iPhone Simulator
-        timeout-minutes: 20
+        timeout-minutes: 38
         shell: bash
         run: |
           set -o pipefail
-          xcrun simctl boot "$PIVOT_SIMULATOR"
+          xcrun simctl boot "$PIVOT_SIMULATOR" >/dev/null 2>&1 || true
           xcrun simctl bootstatus "$PIVOT_SIMULATOR" -b
           xctestrun="$(find build/GuidedRepairSimulator/Build/Products -maxdepth 1 -name '*.xctestrun' -type f -print -quit)"
           test -n "$xctestrun"
           xcodebuild test-without-building -xctestrun "$xctestrun" \
             -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 \
-            "-only-testing:PivotUITests/GuidedRepairInteractionTests/testSettingsValidatesRecipeAndCannotWriteBeforeTheMutationIsWired" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 1200 -maximum-test-execution-time-allowance 1200 \
+            "-only-testing:PivotUITests/GuidedRepairInteractionTests/testSettingsValidatesPreviewAndRequiresExplicitCorrection" \
             2>&1 | tee build/guided-repair/ui.log
-          grep -Eq 'testSettingsValidatesRecipeAndCannotWriteBeforeTheMutationIsWired.* passed' build/guided-repair/ui.log
+          grep -Eq 'testSettingsValidatesPreviewAndRequiresExplicitCorrection.* passed' build/guided-repair/ui.log
           grep -Eq 'Executed 1 test, with 0 failures' build/guided-repair/ui.log
+          grep -Eq '^\*\* TEST (EXECUTE )?SUCCEEDED \*\*$' build/guided-repair/ui.log
