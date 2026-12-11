@@ -853,6 +853,10 @@ final class PivotStore: ObservableObject {
             error = "La prescrizione originale della sessione è protetta. Riapri l’allenamento senza riscrivere lo snapshot."
             return false
         }
+        if let previous, session.sleepContext != previous.sleepContext {
+            error = "Il contesto Salute all’avvio della seduta non può essere riscritto."
+            return false
+        }
         let correctingHistory = historicalEdit || previous?.end != nil
         let earned = correctingHistory ? [] : TrainingRecords.newAchievements(session: session, previous: previous, library: library, profile: data.strengthProfile)
         if !earned.isEmpty { library.achievements = TrainingRecords.retainingHistory((library.achievements ?? []) + earned) }

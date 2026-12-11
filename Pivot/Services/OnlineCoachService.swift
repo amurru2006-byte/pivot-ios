@@ -86,6 +86,25 @@ final class OnlineCoachService: ObservableObject {
     @Published private(set) var keychainTestDiagnostic: String?
     @Published private(set) var interactionRequestCount = 0
     #endif
+    // This build cannot verify deployed provider retention and logging. Saved
+    // consent/token are not evidence of provider privacy; do not make real requests.
+    private static let verifiedPersonalContextTransport = false
+    static let localOnlyExplanation = "AI online sospesa: la privacy del servizio non è verificata. Il Coach continua sul dispositivo."
+    var canUseConversation: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if privacyLockedFixture { return false }
+        if preflightFixture || reviewFixture || actionFixture || quotaFixture { return isConfigured }
+        #endif
+        return isConfigured && Self.verifiedPersonalContextTransport
+    }
+    var canConfigureConnection: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        // Preserve the existing simulator-only Keychain setup roundtrip.
+        if ProcessInfo.processInfo.arguments.contains("--interaction-test"),
+           Self.interactionTestNamespace != nil, !privacyLockedFixture { return true }
+        #endif
+        return Self.verifiedPersonalContextTransport
+    }
     static let settingsChanged = Notification.Name("pivot-online-coach-settings-changed")
     @Published private(set) var isConfigured = false
     @Published private(set) var isRequesting = false
@@ -97,6 +116,7 @@ final class OnlineCoachService: ObservableObject {
     private let delegate = OnlineCoachSessionDelegate()
     private let quotaNotificationID = "pivot-online-coach-retry"
     #if DEBUG && targetEnvironment(simulator)
+    private var privacyLockedFixture: Bool { ProcessInfo.processInfo.arguments.contains("--online-coach-privacy-locked-test") }
     private var quotaFixture: Bool { ProcessInfo.processInfo.arguments.contains("--online-coach-quota-test") }
     private var preflightFixture: Bool { ProcessInfo.processInfo.arguments.contains("--online-coach-preflight-test") }
     private var reviewFixture: Bool { ProcessInfo.processInfo.arguments.contains("--online-coach-review-test") }
@@ -107,7 +127,7 @@ final class OnlineCoachService: ObservableObject {
     func reload() {
         clearKeychainFailure()
         #if DEBUG && targetEnvironment(simulator)
-        if preflightFixture || reviewFixture || actionFixture { isConfigured = true; return }
+        if privacyLockedFixture || preflightFixture || reviewFixture || actionFixture { isConfigured = true; return }
         if quotaFixture {
             isConfigured = true
             if failure == nil { failure = .init(kind: .quota, receivedAt: Date(), retryAt: Date().addingTimeInterval(5 * 3600)) }
@@ -126,6 +146,7 @@ final class OnlineCoachService: ObservableObject {
         }
     }
     func configure(endpoint: String, token: String, consent: Bool) -> Bool {
+        guard canConfigureConnection else { configurationMessage = Self.localOnlyExplanation; return false }
         clearKeychainFailure()
         let config = CoachOnlineConfiguration(endpoint: endpoint.trimmingCharacters(in: .whitespacesAndNewlines),
             token: token.trimmingCharacters(in: .whitespacesAndNewlines), consent: consent)
@@ -182,6 +203,7 @@ final class OnlineCoachService: ObservableObject {
     }
     func ask(_ snapshot: CoachV8Snapshot) async throws -> CoachV8Response {
         try Task.checkCancellation()
+        guard canUseConversation else { throw CoachOnlineFailure(kind: .notConfigured, receivedAt: Date()) }
         guard !snapshot.encodedRequest.isEmpty else { throw CoachV8Error.invalidResponse }
         if let failure, let seconds = failure.remaining(at: Date()), seconds > 0 { throw failure }
         #if DEBUG && targetEnvironment(simulator)
@@ -235,7 +257,9 @@ final class OnlineCoachService: ObservableObject {
             failure = value; throw value
         }
         #endif
-        guard !isRequesting, let config = configuration, config.valid, let url = config.url else {
+        // No simulator fixture or saved configuration bypasses this real transport gate.
+        guard Self.verifiedPersonalContextTransport,
+              !isRequesting, let config = configuration, config.valid, let url = config.url else {
             throw CoachOnlineFailure(kind: .notConfigured, receivedAt: Date())
         }
         let bytes = snapshot.encodedRequest
@@ -290,7 +314,7 @@ final class OnlineCoachService: ObservableObject {
         }
     }
     func notifyWhenRetryIsPossible() async {
-        guard let retry = failure?.retryAt, retry > Date() else { configurationMessage = "Non c'è un orario comunicato dal servizio da usare per il promemoria."; return }
+        guard canUseConversation, let retry = failure?.retryAt, retry > Date() else { configurationMessage = "Non c'è un orario comunicato dal servizio da usare per il promemoria."; return }
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
         guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {

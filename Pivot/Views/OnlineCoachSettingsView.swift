@@ -23,63 +23,70 @@ struct OnlineCoachSettingsView: View {
             }
             #endif
             PivotCard {
+                if !online.canConfigureConnection {
+                    Text(OnlineCoachService.localOnlyExplanation).accessibilityIdentifier("coach-online-settings-local-only")
+                }
                 Label(online.isConfigured ? "Collegamento configurato" : "Collegamento da configurare", systemImage: "lock.shield")
                     .font(.headline).accessibilityIdentifier("online-coach-configuration-status")
-                Text("All'inizio della conversazione autorizzi gli invii a Cloudflare e Groq; i messaggi successivi di oggi partono senza conferme ripetute finché Pivot resta in esecuzione. Puoi interromperli e consultare Dati inviati nel Coach. Sono inclusi il messaggio filtrato, fino a 20 messaggi ammissibili della chat online di oggi, l'eventuale bozza in corso e gli impegni con alias, categorie e orari. Vengono escluse intere voci quando serve rispettare il limite. Solo le preferenze che abiliti in Preferenze di Pivot vengono aggiunte, fino a 4. Non vengono aggiunti automaticamente conversazioni locali, titoli, note o indirizzi del Calendario. Stati e spostamenti riconoscibili come derivati da Salute restano locali.")
-                    .font(.subheadline).accessibilityIdentifier("online-coach-privacy")
-                Text("Il filtro non garantisce l’anonimato: controlla anche i messaggi recenti e non inviare informazioni sanitarie. Il servizio AI legge il contenuto: HTTPS protegge il trasporto, non lo nasconde al servizio. Va verificata la mancata conservazione dei contenuti nell’account del servizio.")
-                    .font(.caption).foregroundStyle(PivotTheme.muted)
-                Text("Quando continui un piano di recupero vengono inclusi i suoi vincoli con la data originale. Se l’attività originaria è ora fuori dall’intervallo scelto, ti viene chiesta una nuova revisione per quella fonte; non viene caricato tutto lo storico. Riaprire la scheda e cercare alternative resta locale.")
-                    .font(.caption).foregroundStyle(PivotTheme.muted)
-                Text("Il token resta nel portachiavi di questo iPhone, senza sincronizzazione iCloud. Non viene incluso nel backup Pivot. Nessun servizio a pagamento si attiva quando finisce la quota.")
-                    .font(.caption).foregroundStyle(PivotTheme.muted)
+                if online.canConfigureConnection {
+                    Text("All'inizio della conversazione autorizzi gli invii a Cloudflare e Groq; i messaggi successivi di oggi partono senza conferme ripetute finché Pivot resta in esecuzione. Puoi interromperli e consultare Dati inviati nel Coach. Sono inclusi il messaggio filtrato, fino a 20 messaggi ammissibili della chat online di oggi, l'eventuale bozza in corso e gli impegni con alias, categorie e orari. Vengono escluse intere voci quando serve rispettare il limite. Solo le preferenze che abiliti in Preferenze di Pivot vengono aggiunte, fino a 4. Non vengono aggiunti automaticamente conversazioni locali, titoli, note o indirizzi del Calendario. Stati e spostamenti riconoscibili come derivati da Salute restano locali.")
+                        .font(.subheadline).accessibilityIdentifier("online-coach-privacy")
+                    Text("Il filtro non garantisce l’anonimato: controlla anche i messaggi recenti e non inviare informazioni sanitarie. Il servizio AI legge il contenuto: HTTPS protegge il trasporto, non lo nasconde al servizio. Va verificata la mancata conservazione dei contenuti nell’account del servizio.")
+                        .font(.caption).foregroundStyle(PivotTheme.muted)
+                    Text("Quando continui un piano di recupero vengono inclusi i suoi vincoli con la data originale. Se l’attività originaria è ora fuori dall’intervallo scelto, ti viene chiesta una nuova revisione per quella fonte; non viene caricato tutto lo storico. Riaprire la scheda e cercare alternative resta locale.")
+                        .font(.caption).foregroundStyle(PivotTheme.muted)
+                    Text("Il token resta nel portachiavi di questo iPhone, senza sincronizzazione iCloud. Non viene incluso nel backup Pivot. Nessun servizio a pagamento si attiva quando finisce la quota.")
+                        .font(.caption).foregroundStyle(PivotTheme.muted)
+                }
             }
             PivotCard {
-                DisclosureGroup(isExpanded: $editingConnection) {
-                if setup != nil {
-                    Text("Dati ricevuti dal QR. Controlla l'indirizzo del tuo collegamento e leggi quali dati vengono inviati. Scansionare il QR non abilita l'AI e non cambia il Calendario.")
-                        .font(.caption).accessibilityIdentifier("online-coach-qr-review")
-                    SecureField("Codice di attivazione dal computer", text: $activationCode)
-                        .textInputAutocapitalization(.characters).autocorrectionDisabled().keyboardType(.asciiCapable)
-                        .accessibilityIdentifier("online-coach-activation-code")
-                    Button(isUnlocking ? "Sblocco in corso…" : "Sblocca il collegamento") { unlockSetup() }
-                        .buttonStyle(PivotSecondaryButton()).disabled(isUnlocking || activationCode.isEmpty || !token.isEmpty)
-                        .accessibilityIdentifier("online-coach-unlock")
-                    Text(token.isEmpty ? "Il QR è cifrato: mostra il codice separato sul computer e inseriscilo qui. Il consenso resta una tua scelta." : "Token sbloccato, non mostrato. Ora puoi leggere e confermare il consenso.")
-                        .font(.caption).accessibilityIdentifier("online-coach-unlock-status")
-                }
-                Text(online.isConfigured && setup == nil
-                     ? "Il collegamento è già salvato. I campi restano vuoti per sicurezza: compilali solo per sostituirlo. Per usare l’AI torna a Parla con Pivot."
-                     : "Questi dati arriveranno dal collegamento personale predisposto per Pivot. Usa il token di Pivot, mai la chiave del provider AI.")
-                    .font(.caption).foregroundStyle(PivotTheme.muted)
-                    .accessibilityIdentifier("online-coach-edit-explanation")
-                TextField("Indirizzo HTTPS del collegamento", text: $endpoint)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                    .accessibilityIdentifier("online-coach-endpoint")
-                    .disabled(setup != nil)
-                SecureField("Token personale di Pivot", text: $token)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .accessibilityIdentifier("online-coach-token")
-                    .disabled(setup != nil)
-                Toggle("Ho letto quali dati vengono inviati e abilito l'AI online", isOn: $consent)
-                    .accessibilityIdentifier("online-coach-consent")
-                Button("Salva collegamento protetto") {
-                    if let setup, !setup.isCurrent(at: Date()) {
-                        token = ""; consent = false; setupMessage = "Il QR è scaduto. Richiedine uno nuovo sul computer."
-                        return
+                if online.canConfigureConnection {
+                    DisclosureGroup(isExpanded: $editingConnection) {
+                    if setup != nil {
+                        Text("Dati ricevuti dal QR. Controlla l'indirizzo del tuo collegamento e leggi quali dati vengono inviati. Scansionare il QR non abilita l'AI e non cambia il Calendario.")
+                            .font(.caption).accessibilityIdentifier("online-coach-qr-review")
+                        SecureField("Codice di attivazione dal computer", text: $activationCode)
+                            .textInputAutocapitalization(.characters).autocorrectionDisabled().keyboardType(.asciiCapable)
+                            .accessibilityIdentifier("online-coach-activation-code")
+                        Button(isUnlocking ? "Sblocco in corso…" : "Sblocca il collegamento") { unlockSetup() }
+                            .buttonStyle(PivotSecondaryButton()).disabled(isUnlocking || activationCode.isEmpty || !token.isEmpty)
+                            .accessibilityIdentifier("online-coach-unlock")
+                        Text(token.isEmpty ? "Il QR è cifrato: mostra il codice separato sul computer e inseriscilo qui. Il consenso resta una tua scelta." : "Token sbloccato, non mostrato. Ora puoi leggere e confermare il consenso.")
+                            .font(.caption).accessibilityIdentifier("online-coach-unlock-status")
                     }
-                    if online.configure(endpoint: endpoint, token: token, consent: consent) {
-                        token = ""; endpoint = ""; consent = false
-                        editingConnection = false
-                        if setup != nil { dismiss() }
+                    Text(online.isConfigured && setup == nil
+                         ? "Il collegamento è già salvato. I campi restano vuoti per sicurezza: compilali solo per sostituirlo. Per usare l’AI torna a Parla con Pivot."
+                         : "Questi dati arriveranno dal collegamento personale predisposto per Pivot. Usa il token di Pivot, mai la chiave del provider AI.")
+                        .font(.caption).foregroundStyle(PivotTheme.muted)
+                        .accessibilityIdentifier("online-coach-edit-explanation")
+                    TextField("Indirizzo HTTPS del collegamento", text: $endpoint)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                        .accessibilityIdentifier("online-coach-endpoint")
+                        .disabled(setup != nil)
+                    SecureField("Token personale di Pivot", text: $token)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .accessibilityIdentifier("online-coach-token")
+                        .disabled(setup != nil)
+                    Toggle("Ho letto quali dati vengono inviati e abilito l'AI online", isOn: $consent)
+                        .accessibilityIdentifier("online-coach-consent")
+                    Button("Salva collegamento protetto") {
+                        if let setup, !setup.isCurrent(at: Date()) {
+                            token = ""; consent = false; setupMessage = "Il QR è scaduto. Richiedine uno nuovo sul computer."
+                            return
+                        }
+                        if online.configure(endpoint: endpoint, token: token, consent: consent) {
+                            token = ""; endpoint = ""; consent = false
+                            editingConnection = false
+                            if setup != nil { dismiss() }
+                        }
+                    }.buttonStyle(PivotPrimaryButton()).disabled(!consent || endpoint.isEmpty || token.isEmpty || isUnlocking)
+                        .accessibilityIdentifier("online-coach-save")
+                    } label: {
+                        // Put the identifier on the label, not the container: SwiftUI
+                        // otherwise replaces the identifiers of its secure fields.
+                        Text(online.isConfigured && setup == nil ? "Modifica collegamento" : "Configurazione iniziale")
+                            .accessibilityIdentifier("online-coach-edit")
                     }
-                }.buttonStyle(PivotPrimaryButton()).disabled(!consent || endpoint.isEmpty || token.isEmpty || isUnlocking)
-                    .accessibilityIdentifier("online-coach-save")
-                } label: {
-                    // Put the identifier on the label, not the container: SwiftUI
-                    // otherwise replaces the identifiers of its secure fields.
-                    Text(online.isConfigured && setup == nil ? "Modifica collegamento" : "Configurazione iniziale")
-                        .accessibilityIdentifier("online-coach-edit")
                 }
                 if online.isConfigured {
                     Button("Scollega AI online", role: .destructive) { if online.disconnect() { token = "" } }
@@ -100,7 +107,7 @@ struct OnlineCoachSettingsView: View {
         }.navigationTitle("AI online e privacy")
             .toolbar { if setup != nil { ToolbarItem(placement: .cancellationAction) { Button("Annulla") { token = ""; dismiss() } } } }
             .onAppear {
-                editingConnection = !online.isConfigured || setup != nil
+                editingConnection = online.canConfigureConnection && (!online.isConfigured || setup != nil)
                 if let setup, setup.isCurrent(at: Date()) { endpoint = setup.endpoint; token = ""; consent = false }
             }
             .onChange(of: scenePhase) { _, value in

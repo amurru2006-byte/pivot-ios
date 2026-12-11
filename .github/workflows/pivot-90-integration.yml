@@ -1,0 +1,93 @@
+name: Pivot 9.0 Integrated Preflight
+on:
+  push:
+    branches:
+      - codex/pivot-90-integration
+permissions:
+  contents: read
+jobs:
+  v9-integrated:
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run workout, review, privacy and cross-feature checks
+        shell: bash
+        run: |
+          set -o pipefail
+          swift test --filter 'TrainingSetReassignmentTests|TrainingStructuredProgrammingTests|TrainingLocalReviewTests|TrainingSleepContextTests|TrainingLocalPrivacyTests|PivotNineIntegrationTests' 2>&1 | tee coach-core.log
+          grep -Eq 'testTwoMovesRebuildLocalReviewAndHistoryAfterReload.* passed' coach-core.log
+          grep -Eq 'testAdditionalRoundAndWorkingSetKeepTargetsAndNoCompletedData.* passed' coach-core.log
+          grep -Eq 'testPrivateWorkoutAndSleepAbsentFromFreshAndRebuiltCloudRequest.* passed' coach-core.log
+      - name: Guard local review against direct transport and history dependencies
+        shell: bash
+        run: |
+          set -o errexit
+          files=(Core/TrainingLocalReview.swift Core/TrainingSleepContext.swift Pivot/Views/TrainingLocalReviewCard.swift)
+          if grep -En 'URL(Session|Request)|URLProtocol|CoachV8Snapshot|OnlineCoachService|URLComponents|@EnvironmentObject|Logger[.(]|os_log|print\(|NSLog|UserDefaults|data\.coachState|retry' "${files[@]}" | grep -v -E ':[0-9]+:[[:space:]]*///'; then
+            exit 1
+          fi
+          grep -Fq 'guard Self.verifiedPersonalContextTransport,' Pivot/Services/OnlineCoachService.swift
+          grep -Fq 'guard onlineCoach.canUseConversation, !useLocal,' Pivot/Views/CoachView.swift
+          grep -Eq 'testTrendUsesOnlyDistinctComparableSessionsAcrossAtLeastAWeek.* passed' coach-core.log
+          grep -Eq 'testTimingPairsRealConfirmationsAndKeepsPlannedRecoverySeparate.* passed' coach-core.log
+          grep -Eq 'testTimingExcludesInvalidatedLateAndInterruptedSamples.* passed' coach-core.log
+          grep -Eq 'testReviewComparesExplicitRepRangesAndDoesNotAssumeMissingRIR.* passed' coach-core.log
+          grep -Eq 'testReviewComparesHoldTargetsWithoutRIRConversionOrSummingSides.* passed' coach-core.log
+          grep -Eq 'testBackupStripNeverLeaksStoredSleepContext.* passed' coach-core.log
+      - name: Compile Pivot for iPhone Simulator
+        shell: bash
+        run: |
+          bash Scripts/prepare-ios-ci.sh
+          mkdir -p build/block4
+          xcrun simctl list devices available -j |
+            jq '{devices: {"com.apple.CoreSimulator.SimRuntime.iOS-26-2": .devices["com.apple.CoreSimulator.SimRuntime.iOS-26-2"]}}' > build/block4/devices.json
+          selected="$(python3 Scripts/select_simulator.py build/block4/devices.json --metadata-out build/block4/simulator.json)"
+          echo "PIVOT_SIMULATOR=$selected" >> "$GITHUB_ENV"
+          xcodebuild -project Pivot.xcodeproj -scheme Pivot -configuration Debug \
+            -destination "platform=iOS Simulator,id=$selected" -derivedDataPath build/Block4Simulator \
+            -parallel-testing-enabled NO -jobs 2 'OTHER_SWIFT_FLAGS=$(inherited) -j2' ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- \
+            CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            "CODE_SIGN_ENTITLEMENTS=$PWD/Scripts/simulator-keychain.entitlements" build-for-testing
+      - name: Verify persisted reassignment and local summary in the app
+        shell: bash
+        run: |
+          set -o pipefail
+          xctestrun="$(find build/Block4Simulator/Build/Products -maxdepth 1 -name '*.xctestrun' -type f -print -quit)"
+          test -n "$xctestrun"
+          restart_sim() {
+            xcrun simctl shutdown "$PIVOT_SIMULATOR" >/dev/null 2>&1 || true
+            xcrun simctl boot "$PIVOT_SIMULATOR"
+            xcrun simctl bootstatus "$PIVOT_SIMULATOR" -b
+          }
+          run_ui() {
+            xcodebuild test-without-building -xctestrun "$xctestrun" \
+              -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
+              -test-timeouts-enabled YES -default-test-execution-time-allowance 1200 -maximum-test-execution-time-allowance 1200 \
+              "-only-testing:PivotUITests/$1" \
+              -resultBundlePath "build/$2.xcresult" 2>&1 | tee "build/block4/$2.log"
+          }
+          verify_ui() {
+            local selector="$1" label="$2"
+            local exact="${selector##*/}"
+            if ! run_ui "$selector" "$label"; then
+              # Retry solely if UI accessibility startup failed before any test case started.
+              if ! grep -Fq 'Timed out waiting for AX loaded notification' "build/block4/$label.log" ||
+                 grep -Eq '^Test Case .* started[.]' "build/block4/$label.log"; then
+                return 1
+              fi
+              restart_sim
+              label="${label}Retry"
+              run_ui "$selector" "$label"
+            fi
+            grep -Eq "Test Case .* $exact.* passed|Test Case .*\\.$exact.* passed" "build/block4/$label.log"
+            grep -Eq '^\*\* TEST (EXECUTE )?SUCCEEDED \*\*$' "build/block4/$label.log"
+          }
+          verify_ui TrainingUXInteractionTests/testV9TwoMovedResultsAppearOnceInReopenedLocalReview V9Integrated
+          restart_sim
+          verify_ui OnlineCoachInteractionTests/testConfiguredCoachRemainsLocalWithUnverifiedProvider V9LockedCoach

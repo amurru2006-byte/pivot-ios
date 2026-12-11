@@ -17,6 +17,8 @@ final class HealthService: ObservableObject {
     var lastAttempt: HealthRefreshAttempt? { refreshState.lastAttempt }
     private let healthStore = HKHealthStore()
     private var sleepByDay: [String: HealthSleepSummary] = [:]
+    private var sleepSourcesByDay: [String: [String]] = [:]
+    private var sleepSampleReadAt: Date?
     private var workoutCache: [String: HealthWorkoutCacheEntry] = [:]
     private var observerQueries: [HKObserverQuery] = []
     private var pendingObserverCompletions: [HKObserverQueryCompletionHandler] = []
@@ -253,17 +255,23 @@ final class HealthService: ObservableObject {
                 sleepValues = try await samples(type: type, predicate: predicate).compactMap { $0 as? HKCategorySample }
             }
             let samplesForSleep = sleepValues, now = Date()
-            let readSleepByDay = await Task.detached(priority: .utility) {
-                let asleep = samplesForSleep.filter { HKCategoryValueSleepAnalysis.allAsleepValues.contains(HKCategoryValueSleepAnalysis(rawValue: $0.value) ?? .inBed) }
-                    .map { HealthInterval(start: $0.startDate, end: $0.endDate) }
+            let (readSleepByDay, readSleepSources) = await Task.detached(priority: .utility) {
+                let asleepSamples = samplesForSleep.filter {
+                    HKCategoryValueSleepAnalysis.allAsleepValues.contains(HKCategoryValueSleepAnalysis(rawValue: $0.value) ?? .inBed)
+                }
+                let asleep = asleepSamples.map { HealthInterval(start: $0.startDate, end: $0.endDate) }
                 let awake = samplesForSleep.filter { $0.value == HKCategoryValueSleepAnalysis.awake.rawValue }.map { HealthInterval(start: $0.startDate, end: $0.endDate) }
                 var result: [String: HealthSleepSummary] = [:]
+                var sources: [String: [String]] = [:]
                 for offset in -7...0 {
                     guard let day = PivotDate.calendar.date(byAdding: .day, value: offset, to: now),
                           let summary = HealthImport.sleep(asleep: asleep, awake: awake, endingOn: day) else { continue }
-                    result[PivotDate.key(day)] = summary
+                    let key = PivotDate.key(day)
+                    result[key] = summary
+                    sources[key] = asleepSamples.filter { $0.startDate < summary.end && $0.endDate > summary.start }
+                        .map { $0.sourceRevision.source.name }
                 }
-                return result
+                return (result, sources)
             }.value
             try Task.checkCancellation()
             readingStage = .workouts
@@ -385,6 +393,8 @@ final class HealthService: ObservableObject {
                           cause: deferredHeartRates ? .deferredDetails : nil,
                           report: completedReport) else { return }
             sleepByDay = readSleepByDay
+            sleepSourcesByDay = readSleepSources
+            sleepSampleReadAt = now
             workouts = summaries.sorted { $0.start > $1.start }
             workoutCache = nextCache
             if automaticUpdateError == nil { connectionDiagnostic = nil }
@@ -413,6 +423,16 @@ final class HealthService: ObservableObject {
     }
     func sleep(on day: Date) -> HealthSleepSummary? {
         sleepByDay[PivotDate.key(day)]
+    }
+
+    func workoutSleepContext(start: Date, healthEnabled: Bool) -> TrainingSleepContext? {
+        let key = PivotDate.key(start)
+        // The workout never initiates a read. HealthKit does not disclose read
+        // authorization status; an empty result cannot distinguish absent data from revoked access.
+        let outcome = lastAttempt?.outcome
+        return TrainingSleepContext.capture(sleepByDay[key], readAt: sleepSampleReadAt, before: start,
+            sources: sleepSourcesByDay[key] ?? [], healthEnabled: healthEnabled,
+            successfulRead: outcome == .succeeded || outcome == .partial)
     }
 
     /// Separate opt-in: do not add profile types to launch/background requests.

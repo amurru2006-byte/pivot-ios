@@ -241,7 +241,7 @@ struct CoachView: View {
                     .buttonStyle(PivotPrimaryButton()).disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.locked || coachModel.isGenerating || isPlanning)
                 }
                 if isPlanning { ProgressView("Controllo il programma…").accessibilityIdentifier("coach-planning-progress") }
-                if onlineCoach.isConfigured && !useLocal {
+                if onlineCoach.canUseConversation && !useLocal {
                     Button("Riordina testo") { startRewrite() }
                         .disabled(isPlanning || dictation.isListening || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("coach-rewrite")
@@ -400,15 +400,16 @@ struct CoachView: View {
                     .font(.caption).accessibilityIdentifier("creation-events-audit")
             }
             #endif
-            Label(onlineCoach.isConfigured && !useLocal ? "AI online" : "Base locale", systemImage: onlineCoach.isConfigured && !useLocal ? "network" : "iphone")
+            Label(onlineCoach.canUseConversation && !useLocal ? "AI online" : "Base locale", systemImage: onlineCoach.canUseConversation && !useLocal ? "network" : "iphone")
                 .font(.headline).accessibilityIdentifier("coach-online-mode")
             #if DEBUG && targetEnvironment(simulator)
-            if ProcessInfo.processInfo.arguments.contains("--online-coach-review-test") {
+            if ProcessInfo.processInfo.arguments.contains("--online-coach-review-test") ||
+               ProcessInfo.processInfo.arguments.contains("--online-coach-privacy-locked-test") {
                 Text("Richieste sintetiche: \(onlineCoach.interactionRequestCount)")
                     .accessibilityIdentifier("coach-online-fixture-requests")
             }
             #endif
-            if onlineCoach.isConfigured && !useLocal {
+            if onlineCoach.canUseConversation && !useLocal {
                 Text("Chat, bozze, modifiche e cancellazioni da confermare. Per recuperare fino a tre attività puoi discutere giorni e fascia: l’AI interpreta la richiesta, Pivot confronta gli spazi reali. I viaggi collegati richiedono una verifica separata.")
                     .font(.caption).foregroundStyle(PivotTheme.muted)
                 Picker("Contesto calendario", selection: $calendarScope) {
@@ -423,7 +424,7 @@ struct CoachView: View {
                         .accessibilityIdentifier("coach-online-revoke")
                 }
             }
-            if let failure = onlineCoach.failure {
+            if onlineCoach.canUseConversation, let failure = onlineCoach.failure {
                 Text(failure.errorDescription ?? "AI online non disponibile").font(.subheadline)
                     .accessibilityIdentifier("coach-online-error")
                 TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -438,7 +439,7 @@ struct CoachView: View {
                         .buttonStyle(PivotSecondaryButton()).accessibilityIdentifier("coach-online-notify")
                 }
             }
-            if onlineCoach.isConfigured {
+            if onlineCoach.canUseConversation {
                 Button(useLocal ? "Usa AI online" : "Continua con la base locale") {
                     store.onlineConversationPermission.revoke(); useLocal.toggle(); cancelTurn()
                 }
@@ -446,8 +447,9 @@ struct CoachView: View {
                 Text("La base locale usa le regole di pianificazione disponibili; non ha la stessa comprensione della conversazione online.")
                     .font(.caption).foregroundStyle(PivotTheme.muted)
             } else {
-                Text("L'AI online non è ancora collegata. Puoi usare le regole locali; configura il collegamento qui sotto per attivare la conversazione online.")
+                Text(OnlineCoachService.localOnlyExplanation)
                     .font(.caption).foregroundStyle(PivotTheme.muted)
+                    .accessibilityIdentifier("coach-cloud-local-only")
             }
             NavigationLink { OnlineCoachSettingsView() } label: { Label("AI online e privacy", systemImage: "lock.shield") }
                 .accessibilityIdentifier("coach-online-settings")
@@ -618,7 +620,7 @@ struct CoachView: View {
     private func startRewrite() {
         let clean = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, !isPlanning, !dictation.isListening, !store.locked else { return }
-        guard onlineCoach.isConfigured, !useLocal else {
+        guard onlineCoach.canUseConversation, !useLocal else {
             message = "Il dettato è conservato. Per riordinarlo con l'AI serve il collegamento online."; return
         }
         turnGeneration += 1
@@ -640,7 +642,7 @@ struct CoachView: View {
     }
 
     private func sendReviewed(_ review: OnlineCoachReview) {
-        guard !isPlanning, !store.locked, !store.isRestoring, !useLocal, onlineCoach.isConfigured else { return }
+        guard !isPlanning, !store.locked, !store.isRestoring, !useLocal, onlineCoach.canUseConversation else { return }
         // The provider (especially an on-device/test response) may finish before
         // the consent sheet closes. Presenting its event editor during that
         // transition can lose the presentation even though the draft is saved.
@@ -651,7 +653,7 @@ struct CoachView: View {
     private func sendApprovedReviewAfterDismissal() {
         guard let review = approvedReviewAwaitingDismissal else { return }
         approvedReviewAwaitingDismissal = nil
-        guard scenePhase == .active, !isPlanning, !store.locked, !store.isRestoring, !useLocal, onlineCoach.isConfigured else { return }
+        guard scenePhase == .active, !isPlanning, !store.locked, !store.isRestoring, !useLocal, onlineCoach.canUseConversation else { return }
         store.onlineConversationPermission.authorize(dayKey: review.snapshot.request.dayKey)
         store.onlineConversationPermission.authorizePlanningSources(review.snapshot.additionalPlanningSourceIDs, dayKey: review.snapshot.request.dayKey)
         turnGeneration += 1
@@ -672,7 +674,7 @@ struct CoachView: View {
         let parsedRecovery = CoachRecoveryRequest.parse(clean, now: now)
         let refinedRecovery = parsedRecovery == nil ? CoachRecoveryRequest.followUp(clean, messages: store.data.coachState.messages, now: now) : nil
         let pastSource = parsedRecovery?.sourceDay.map { $0 < PivotDate.calendar.startOfDay(for: now) } ?? false
-        if (!onlineCoach.isConfigured || useLocal || pastSource), targetID == nil, contextEventID == nil, let recovery = parsedRecovery ?? refinedRecovery {
+        if (!onlineCoach.canUseConversation || useLocal || pastSource), targetID == nil, contextEventID == nil, let recovery = parsedRecovery ?? refinedRecovery {
             await calendar.refresh(settings: store.data.settings)
             guard !Task.isCancelled, !store.locked, !store.isRestoring else { return }
             // A follow-up retains the explicit original target (or the missing
@@ -702,7 +704,7 @@ struct CoachView: View {
             message = "Ci sono più allenamenti, nessun evento palestra oppure una conferma già aperta. Completa la proposta o apri l’attività precisa: non ne scelgo una a caso."
             return
         }
-        if onlineCoach.isConfigured && !useLocal && targetID == nil && contextEventID == nil {
+        if onlineCoach.canUseConversation && !useLocal && targetID == nil && contextEventID == nil {
             await sendOnline(clean, now: now)
             return
         }
@@ -755,7 +757,7 @@ struct CoachView: View {
                             purpose: String = "conversation", rewrite: CoachRewriteDraft? = nil) async {
         do {
             try Task.checkCancellation()
-            guard !store.locked, !store.isRestoring else { throw CoachV8Error.staleContext }
+            guard onlineCoach.canUseConversation, !useLocal, !store.locked, !store.isRestoring else { throw CoachV8Error.staleContext }
             var authorizedSnapshot = approved
             var rewriteDraft = rewrite
             if let approved {
@@ -825,7 +827,7 @@ struct CoachView: View {
             let savedPlanning: CoachPlanningSession?
             if response.mode == .recover {
                 savedPlanning = try CoachPlanningSession.make(response, snapshot: snapshot, messageID: replyMessage.id,
-                    userMessageID: userMessage.id, access: .init(calendar: calendar.hasAccess, online: onlineCoach.isConfigured && !useLocal),
+                    userMessageID: userMessage.id, access: .init(calendar: calendar.hasAccess, online: onlineCoach.canUseConversation && !useLocal),
                     events: currentEvents, data: currentData, now: currentTime)
             } else { savedPlanning = nil }
             var savedDraft: CoachSavedCalendarDraft?

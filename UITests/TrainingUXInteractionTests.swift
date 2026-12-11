@@ -105,10 +105,10 @@ final class TrainingUXInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Allenamento terminato"].exists)
     }
 
-    private func previewSetMove(in app: XCUIApplication, expectedLoad: String, expectedReps: String) {
+    private func previewSetMove(in app: XCUIApplication, sourceOrdinal: Int = 0, expectedLoad: String, expectedReps: String) {
         // The real set-options item opens the real correction modal only
         // after the options modal finishes dismissal.
-        tap(app.buttons["set-options-qa-move-source-0"], in: app)
+        tap(app.buttons["set-options-qa-move-source-\(sourceOrdinal)"], in: app)
         tap(app.buttons["set-reassignment-open"], in: app)
         XCTAssertTrue(app.navigationBars["Sposta serie"].waitForExistence(timeout: 20))
         tap(app.buttons["set-reassignment-existing-qa-move-target"], in: app)
@@ -136,6 +136,39 @@ final class TrainingUXInteractionTests: XCTestCase {
         XCTAssertTrue(moved.label.contains(expectedReps))
         XCTAssertEqual(app.buttons["set-done-qa-move-target-1"].value as? String, "Fatta")
         XCTAssertFalse(app.buttons["set-options-qa-move-target-2"].exists)
+    }
+
+    func testV9TwoMovedResultsAppearOnceInReopenedLocalReview() {
+        let arguments = ["--training-set-reassignment-test", "--training-v9-integration-test"]
+        let storeID = UUID().uuidString
+        let app = startGym(extraArguments: arguments, fixtureID: storeID)
+        tap(app.buttons["set-reassignment-qa-fixture"], in: app)
+        openReassignmentHistoryWorkout(in: app)
+        previewSetMove(in: app, expectedLoad: "32.5", expectedReps: "7 Reps")
+        confirmSetMove(in: app)
+        previewSetMove(in: app, sourceOrdinal: 1, expectedLoad: "39.5", expectedReps: "6 Reps")
+        confirmSetMove(in: app)
+
+        app.terminate()
+        let reopened = startGym(extraArguments: arguments, fixtureID: storeID)
+        openReassignmentHistoryWorkout(in: reopened)
+        for (index, load, reps) in [(1, "32.5", "7 Reps"), (2, "39.5", "6 Reps")] {
+            let result = reopened.staticTexts["set-reassignment-result-qa-move-target-\(index)"]
+            scrollControlIntoView(result, in: reopened)
+            XCTAssertTrue(result.exists)
+            XCTAssertTrue(result.label.replacingOccurrences(of: ",", with: ".").contains(load))
+            XCTAssertTrue(result.label.contains(reps))
+        }
+        XCTAssertFalse(reopened.buttons["set-options-qa-move-target-3"].exists)
+        let back = reopened.navigationBars["Allenamento"].buttons.firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 12))
+        back.tap()
+        openReassignmentHistoryWorkout(in: reopened)
+        tap(reopened.buttons["workout-reopen-local-review"], in: reopened)
+        let facts = reopened.staticTexts["workout-local-review-counts"]
+        XCTAssertTrue(facts.waitForExistence(timeout: 20))
+        XCTAssertTrue(facts.label.contains("Serie registrate: 2"))
+        XCTAssertTrue(reopened.staticTexts["workout-local-target-quantity"].label.contains("Nessun target semplice"))
     }
 
     func testCalendarWorkoutAsksForDayAndRequiresLocalConfirmation() {
@@ -405,6 +438,43 @@ final class TrainingUXInteractionTests: XCTestCase {
         XCTAssertEqual(reps.value as? String, "6")
     }
 
+
+    func testSavedWorkoutShowsLocalReviewInsteadOfAutomaticPDF() {
+        let app = startGym(layout: true)
+        openImport(in: app); saveImport(in: app); activate(in: app)
+        tap(app.buttons["workout-day-test-a"], in: app)
+        tap(app.buttons["Inizia allenamento"], in: app)
+        let finish = app.buttons["finish-workout-top"]
+        tap(finish, in: app)
+        let title = app.staticTexts["workout-local-review"]
+        XCTAssertTrue(title.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["workout-local-review-counts"].label.contains("Serie registrate: 0"))
+        XCTAssertTrue(app.staticTexts["workout-local-sleep-unavailable"].exists)
+        XCTAssertEqual(app.staticTexts["workout-local-target-quantity"].label,
+                       "Nessun target semplice di ripetizioni o durata da confrontare.")
+        XCTAssertFalse(app.staticTexts["workout-local-target-rir"].exists)
+        XCTAssertEqual(app.staticTexts["workout-local-timing"].label, "Nessun intervallo tra conferme utilizzabile.")
+        XCTAssertFalse(app.staticTexts["workout-local-answer"].exists)
+        tap(app.buttons["workout-local-question-effort"], in: app)
+        XCTAssertTrue(app.staticTexts["workout-local-answer"].label.contains("Non è stato registrato un RIR"))
+        let close = app.buttons["workout-close-local-review"]
+        XCTAssertTrue(close.waitForExistence(timeout: 12))
+        close.tap()
+        let reopen = app.buttons["workout-reopen-local-review"]
+        tap(reopen, in: app)
+        XCTAssertTrue(title.waitForExistence(timeout: 15))
+        let report = app.navigationBars["Report per il PT"]
+        XCTAssertFalse(report.exists)
+        tap(app.buttons["workout-export-local-review"], in: app)
+        XCTAssertTrue(report.waitForExistence(timeout: 30))
+    }
+
+    func testCompactWorkoutPDFContent() {
+        let app = startGym(extraArguments: ["--report-test"])
+        tap(app.buttons["report-fixture"], in: app)
+        let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "PDF verificato:")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 25))
+    }
 
     func testClosingUnfinishedWorkoutKeepsResultsAndAllowsNewSession() {
         let app = startGym(layout: true)
