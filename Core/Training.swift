@@ -284,6 +284,7 @@ enum TrainingSetTemplate {
         // Only work actually performed becomes the next session's suggested
         // load.  We still preserve the manually arranged set types, but an
         // abandoned or half-filled set must not silently become history.
+        let completed = previous.sets.filter { $0.done && ($0.reassignment == nil || previous.exercise.separateSides != true) }
         let oldTarget = workingLoad(completed)
         var result = markingOrigins(previous.sets, prescribedWorkingSets: prescribedWorkingSets).enumerated().map { offset, old -> TrainingSet in
             let eligible = old.done && (old.reassignment == nil || previous.exercise.separateSides != true)
