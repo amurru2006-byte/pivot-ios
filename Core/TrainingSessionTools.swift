@@ -199,7 +199,12 @@ enum TrainingReports {
     }
     static func performance(_ set: TrainingSet, exercise: TrainingExercise) -> String {
         if exercise.usesDuration {
-            let duration = exercise.separateSides == true ? "Sx \(set.leftSeconds.map(String.init) ?? "-") s / Dx \(set.rightSeconds.map(String.init) ?? "-") s" : "\(set.durationSeconds.map(String.init) ?? "-") s"
+            let duration: String
+            if exercise.separateSides == true && set.reassignment != nil && !set.hasRecordedDurationSides {
+                duration = "\(set.durationSeconds.map(String.init) ?? "—") s · lato non registrato"
+            } else {
+                duration = exercise.separateSides == true ? "Sx \(set.leftSeconds.map(String.init) ?? "-") s / Dx \(set.rightSeconds.map(String.init) ?? "-") s" : "\(set.durationSeconds.map(String.init) ?? "-") s"
+            }
             return duration + (exercise.weightedHold == true ? " · zavorra \((set.externalLoadKg ?? set.kg).map { $0.formatted() } ?? "-") kg" : "")
         }
         if exercise.separateSides == true && (set.prescription != nil || set.leftReps != nil || set.rightReps != nil) {
@@ -209,6 +214,7 @@ enum TrainingReports {
             if set.performedSide == .right { return right }
             return left + " / " + right
         }
-        return "\((set.externalLoadKg ?? set.kg).map { $0.formatted() } ?? "-") kg x \(set.reps.map(String.init) ?? "-") Reps"
+        let sideStatus = exercise.separateSides == true && set.reassignment != nil ? " · lato non registrato" : ""
+        return "\((set.externalLoadKg ?? set.kg).map { $0.formatted() } ?? "-") kg x \(set.reps.map(String.init) ?? "-") Reps" + sideStatus
     }
 }

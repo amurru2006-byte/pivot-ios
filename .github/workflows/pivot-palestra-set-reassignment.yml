@@ -1,0 +1,30 @@
+name: Pivot Palestra Set Reassignment Core
+on:
+  push:
+    branches: ['codex/pivot-palestra-set-reassignment']
+    paths:
+      - 'Core/Training*.swift'
+      - 'Tests/PivotCoreTests/TrainingSetReassignmentTests.swift'
+      - '.github/workflows/pivot-palestra-set-reassignment.yml'
+permissions:
+  contents: read
+jobs:
+  reassignment:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run synthetic reassignment and full Core regression suite
+        shell: bash
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee reassignment-core.log
+          grep -Eq 'Executed [1-9][0-9]{3,} tests?, with 0 failures' reassignment-core.log
+          grep -Eq 'testAtomicHistoryMovePreservesActualsAndExcludesOnlyUnreliableTime.* passed' reassignment-core.log
+          grep -Eq 'testUnknownSideIsNotInventedAndManualSideUpdatesStatisticsWithoutDoubleCounting.* passed' reassignment-core.log
+          grep -Eq 'testActiveCanAddNewOccurrenceButCannotSilentlyCancelAffectedRecovery.* passed' reassignment-core.log
+          grep -Eq 'testStructuredClosedRoundKeepsOriginalSequenceAndEncryptedRestore.* passed' reassignment-core.log

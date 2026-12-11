@@ -30,6 +30,8 @@ struct TrainingIntervalMeasurement: Codable, Equatable {
     let exclusions: [Exclusion]
     var originalScheduledDeadline: Date? = nil
     var recoveryChanges: [RecoveryChange]? = nil
+    // Kept optional so backups without corrections decode verbatim.
+    var excludedBySetReassignment: Bool? = nil
 
     var isValid: Bool {
         [previousConfirmation, scheduledDeadline, completedAt].allSatisfy {
@@ -72,7 +74,7 @@ struct TrainingIntervalMeasurement: Codable, Equatable {
     /// Statistical contribution only, not a confidence probability.
     /// No post-deadline measurement means no sample to train, even if a lift was logged.
     var learningWeight: Double {
-        guard exclusions.isEmpty, let work = nominalWorkWindow, work > 0 else { return 0 }
+        guard excludedBySetReassignment != true, exclusions.isEmpty, let work = nominalWorkWindow, work > 0 else { return 0 }
         guard let earlyReadyAt else { return 1 }
         let early = scheduledDeadline.timeIntervalSince(earlyReadyAt)
         if early <= 15 { return 0.7 }

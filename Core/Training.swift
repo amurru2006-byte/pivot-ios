@@ -174,8 +174,14 @@ struct TrainingSet: Codable, Identifiable, Equatable {
     var rightReps: Int? = nil
     var attemptOutcome: TrainingAttemptOutcome? = nil
     var actualSide: TrainingExecutionSide? = nil
+    // Optional on old backups. No result or timestamp is inferred from this marker.
+    var reassignment: TrainingSetReassignment.Record? = nil
+    var reassignedResultID: UUID? = nil
+
+    var hasRecordedRepSides: Bool { leftReps != nil || rightReps != nil }
+    var hasRecordedDurationSides: Bool { leftSeconds != nil || rightSeconds != nil }
     var performedSide: TrainingSide? {
-        if let actualSide {
+        if let actualSide = reassignment?.confirmedSide ?? actualSide {
             switch actualSide { case .left: return .left; case .right: return .right; case .both: return nil }
         }
         return prescription?.side
@@ -203,9 +209,18 @@ struct TrainingSet: Codable, Identifiable, Equatable {
             && prescription?.attemptRole == nil && prescribedLoadKg == nil && prescription?.targetLoadKg == nil
             && prescription?.targetPercentOfTrainingMax == nil { return (reps ?? 0) > 0 }
         if exercise.usesDuration {
-            let valid = exercise.separateSides == true
-                ? leftSeconds.map { $0 >= 0 } == true && rightSeconds.map { $0 >= 0 } == true && ((leftSeconds ?? 0) + (rightSeconds ?? 0)) > 0
-                : (durationSeconds ?? 0) > 0
+            let valid: Bool
+            if reassignment != nil && exercise.separateSides == true {
+                // A moved aggregate remains usable as an aggregate; unknown
+                // sides are not populated from it. Explicit side entries take priority.
+                if hasRecordedDurationSides {
+                    if performedSide == .left { valid = (leftSeconds ?? 0) > 0 && rightSeconds == nil }
+                    else if performedSide == .right { valid = (rightSeconds ?? 0) > 0 && leftSeconds == nil }
+                    else { valid = (leftSeconds ?? -1) >= 0 && (rightSeconds ?? -1) >= 0 && ((leftSeconds ?? 0) + (rightSeconds ?? 0)) > 0 }
+                } else { valid = (durationSeconds ?? 0) > 0 }
+            } else if exercise.separateSides == true {
+                valid = leftSeconds.map { $0 >= 0 } == true && rightSeconds.map { $0 >= 0 } == true && ((leftSeconds ?? 0) + (rightSeconds ?? 0)) > 0
+            } else { valid = (durationSeconds ?? 0) > 0 }
             return valid && (exercise.weightedHold != true || ((externalLoadKg ?? kg).map { $0.isFinite && $0 >= 0 } ?? false))
         }
         if exercise.separateSides == true && (prescription != nil || leftReps != nil || rightReps != nil) {
@@ -222,7 +237,10 @@ struct TrainingSet: Codable, Identifiable, Equatable {
         }
         return kg.map { $0.isFinite && $0 >= 0 } == true && (reps ?? 0) > 0
     }
-    var holdTotal: Int { (durationSeconds ?? 0) + (leftSeconds ?? 0) + (rightSeconds ?? 0) }
+    var holdTotal: Int {
+        let sides = (leftSeconds ?? 0) + (rightSeconds ?? 0)
+        return reassignment != nil && hasRecordedDurationSides ? sides : (durationSeconds ?? 0) + sides
+    }
     var resolvedKind: TrainingSetKind { kind ?? .working }
     var reachesFailure: Bool { toFailure == true }
 }
@@ -258,17 +276,19 @@ enum TrainingSetTemplate {
         // Only work actually performed becomes the next session's suggested
         // load.  We still preserve the manually arranged set types, but an
         // abandoned or half-filled set must not silently become history.
-        let oldTarget = workingLoad(previous.sets.filter(\.done))
+        let completed = previous.sets.filter { $0.done && ($0.reassignment == nil || previous.exercise.separateSides != true) }
+        let oldTarget = workingLoad(completed)
         var result = markingOrigins(previous.sets, prescribedWorkingSets: prescribedWorkingSets).enumerated().map { offset, old -> TrainingSet in
-            var fraction = old.done ? old.loadFraction : nil
-            if old.done, old.resolvedKind == .warmup, fraction == nil, let kg = old.kg, let oldTarget, oldTarget > 0 {
+            let eligible = old.done && (old.reassignment == nil || previous.exercise.separateSides != true)
+            var fraction = eligible ? old.loadFraction : nil
+            if eligible, old.resolvedKind == .warmup, fraction == nil, let kg = old.kg, let oldTarget, oldTarget > 0 {
                 fraction = kg / oldTarget
             }
-            var next = TrainingSet(number: offset + 1, kg: old.done ? old.kg : nil, reps: old.done ? old.reps : nil, kind: old.resolvedKind == .testAttempt ? .working : old.resolvedKind,
+            var next = TrainingSet(number: offset + 1, kg: eligible ? old.kg : nil, reps: eligible ? old.reps : nil, kind: old.resolvedKind == .testAttempt ? .working : old.resolvedKind,
                                toFailure: old.toFailure, supersetGroup: old.supersetGroup, loadFraction: fraction,
                                isAdditional: old.isAdditional)
-            next.durationSeconds = old.done ? old.durationSeconds : nil
-            next.leftSeconds = old.done ? old.leftSeconds : nil; next.rightSeconds = old.done ? old.rightSeconds : nil
+            next.durationSeconds = eligible ? old.durationSeconds : nil
+            next.leftSeconds = eligible ? old.leftSeconds : nil; next.rightSeconds = eligible ? old.rightSeconds : nil
             next.restSeconds = old.restSeconds
             return next
         }
@@ -466,6 +486,8 @@ struct TrainingLibrary: Codable {
                           && (set.actualRestSeconds.map { $0 >= 0 } ?? true)
                           && (set.appliedRestSeconds.map { (0...3600).contains($0) } ?? true)
                           && (set.effortTiming.map { $0.isValid && set.done } ?? true)
+                          && (set.reassignment?.isValid ?? true)
+                          && set.reassignedResultID != set.id
                           && (set.note?.count ?? 0) <= TrainingSetEntry.noteLimit
                           && TrainingSetV2Validation.valid(set, exercise: log.exercise)
                           && !(set.done && set.skipped == true)

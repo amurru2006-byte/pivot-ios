@@ -42,16 +42,26 @@ struct ExerciseProgress {
             guard !sets.isEmpty else { continue }
             let usesDuration = log.exercise.usesDuration
             let volume: Double = usesDuration || log.exercise.excludesStrengthMetrics ? 0 : sets.reduce(0.0) { total, set in
-                if log.exercise.separateSides == true && set.prescription != nil {
+                if log.exercise.separateSides == true && (set.prescription != nil || set.hasRecordedRepSides) {
                     // Work volume adds kg·reps, never turns left+right loads into a combined working weight.
                     return total + (set.leftLoadKg ?? 0) * Double(set.leftReps ?? 0)
                         + (set.rightLoadKg ?? 0) * Double(set.rightReps ?? 0)
                 }
+                if log.exercise.separateSides == true && set.reassignment != nil { return total }
                 return total + (set.kg ?? 0) * Double(set.reps ?? 0)
             }
-            let load: Double = log.exercise.excludesStrengthMetrics ? 0 : sets.flatMap { [$0.kg, $0.leftLoadKg, $0.rightLoadKg].compactMap { $0 } }.max() ?? 0
+            let recordedLoads = sets.flatMap { set -> [Double] in
+                if log.exercise.separateSides == true && set.reassignment != nil {
+                    return [set.leftLoadKg, set.rightLoadKg].compactMap { $0 }
+                }
+                return [set.kg, set.leftLoadKg, set.rightLoadKg].compactMap { $0 }
+            }
+            let load: Double = log.exercise.excludesStrengthMetrics ? 0 : recordedLoads.max() ?? 0
             let maximum: Double? = usesDuration ? nil : sets.compactMap { TrainingRecords.maximum($0, exercise: log.exercise) }.max()
-            let bestHold: Int = sets.map { max($0.durationSeconds ?? 0, max($0.leftSeconds ?? 0, $0.rightSeconds ?? 0)) }.max() ?? 0
+            let bestHold: Int = sets.map { set in
+                let sideMaximum = max(set.leftSeconds ?? 0, set.rightSeconds ?? 0)
+                return set.reassignment != nil && set.hasRecordedDurationSides ? sideMaximum : max(set.durationSeconds ?? 0, sideMaximum)
+            }.max() ?? 0
             let totalHold: Int = sets.reduce(0) { $0 + $1.holdTotal }
             let performance = ExercisePerformance(id: session.id, date: session.start, sets: sets, volume: volume, bestLoad: load,
                 estimatedMax: maximum, finished: session.end != nil, bestHold: bestHold, totalHold: totalHold, phase: session.phase,
