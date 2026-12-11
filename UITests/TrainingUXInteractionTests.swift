@@ -816,6 +816,50 @@ final class TrainingUXInteractionTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["workout-abandoned-label"].exists)
     }
 
+    func testLiveV1WorkoutAddsCatalogExercise() {
+        let app = startGym()
+        openImport(in: app); saveImport(in: app); activate(in: app)
+        assertLiveCatalogExerciseAddition(in: app, dayID: "test-a", originalID: "test-exercise")
+    }
+
+    func testLiveV2WorkoutAddsCatalogExercise() {
+        let app = startGym(extraArguments: ["--training-program-test"])
+        tap(app.buttons["program-v2-fixture"], in: app)
+        XCTAssertTrue(app.navigationBars["Conferma identità V2"].waitForExistence(timeout: 20))
+        tap(app.buttons["Conferma e importa programma V2"], in: app)
+        tap(app.buttons["Usa questo programma"], in: app)
+        let activation = app.alerts.buttons["Conferma attivazione"]
+        XCTAssertTrue(activation.waitForExistence(timeout: 8)); activation.tap()
+        assertLiveCatalogExerciseAddition(in: app, dayID: "fixture-w1d1", originalID: "fixture-bench-stable")
+    }
+
+    private func assertLiveCatalogExerciseAddition(in app: XCUIApplication, dayID: String, originalID: String) {
+        let day = app.buttons["workout-day-\(dayID)"]
+        XCTAssertTrue(day.waitForExistence(timeout: 30)); tap(day, in: app)
+        tap(app.buttons["Inizia allenamento"], in: app)
+        XCTAssertTrue(app.staticTexts["Allenamento in corso"].waitForExistence(timeout: 12))
+
+        let original = app.buttons["exercise-options-\(originalID)"]
+        let extra = app.buttons["exercise-options-catalog:Incline_Push-Up"]
+        XCTAssertTrue(original.exists)
+        XCTAssertFalse(extra.exists)
+        tap(app.buttons["add-workout-exercise"], in: app)
+        let query = app.textFields["exercise-search-query"]
+        XCTAssertTrue(query.waitForExistence(timeout: 20))
+        query.tap()
+        query.typeText("push up")
+        let keyboardDone = app.buttons["pivot-keyboard-done"]
+        if keyboardDone.isHittable { keyboardDone.tap() }
+        tap(app.buttons["exercise-search-result-Piegamenti"], in: app)
+        tap(app.buttons["exercise-search-choice-catalog:Incline_Push-Up"], in: app)
+        tap(app.buttons["Usa questo esercizio"], in: app)
+        XCTAssertTrue(app.navigationBars["Aggiungi esercizio"].waitForNonExistence(timeout: 20))
+        if !extra.exists { scrollControlIntoView(extra, in: app) }
+        XCTAssertEqual(app.buttons.matching(identifier: "exercise-options-catalog:Incline_Push-Up").count, 1)
+        XCTAssertTrue(original.exists)
+        XCTAssertTrue(app.staticTexts["Allenamento in corso"].exists)
+    }
+
     private func assertDock(fine: XCUIElement, timer: XCUIElement, keyboard: XCUIElement,
                             file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(fine.isHittable, file: file, line: line)
