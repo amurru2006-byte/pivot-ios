@@ -730,6 +730,7 @@ struct TrainingSessionView: View {
     @State private var message: String?
     @State private var export: URL?
     @State private var sharing = false
+    @State private var showingLocalReview = false
     @State private var hasStarted: Bool
     @State private var selectingExercise = false
     @State private var exerciseSearch = ExerciseSearchState()
@@ -794,9 +795,9 @@ struct TrainingSessionView: View {
                 Task { await finishAndExport() }
             }.buttonStyle(PivotPrimaryButton()).disabled(store.locked || !hasStarted || finishing)
                 .accessibilityIdentifier("finish-workout")
-            Text(session.end == nil ? "Chiude il recupero, registra l’ora di fine e apre il PDF per il personal. Le modifiche sono già salvate mentre ti alleni." : "Il PDF viene aggiornato con le correzioni, senza cambiare l’ora di fine.")
+            Text(session.end == nil ? "Salva la seduta e mostra il riepilogo. Il PDF è facoltativo." : "Il PDF viene aggiornato con le correzioni, senza cambiare l’ora di fine.")
                 .font(.caption).foregroundStyle(PivotTheme.muted)
-            if finishing { ProgressView("Salvo l’allenamento e preparo il PDF…").accessibilityIdentifier("workout-finalizing") }
+            if finishing { ProgressView("Salvo l’allenamento…").accessibilityIdentifier("workout-finalizing") }
             #if DEBUG && targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("--finalization-test"), session.end != nil {
                 Button("Verifica PDF conservato") {
@@ -850,6 +851,20 @@ struct TrainingSessionView: View {
             .onDisappear { startTask?.cancel(); save() }
             .onChange(of: scenePhase) { _, phase in if phase != .active { save() } }
             .sheet(isPresented: $sharing) { if let export { TrainingReportPreview(url: export) } }
+            .sheet(isPresented: $showingLocalReview) {
+                NavigationStack {
+                    PivotScreen {
+                        if let review = localReview { TrainingLocalReviewCard(review: review) }
+                    }
+                    .navigationTitle("Riepilogo")
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Chiudi") { showingLocalReview = false }
+                                .accessibilityIdentifier("workout-close-local-review")
+                        }
+                    }
+                }
+            }
             .sheet(item: $setOptions) { target in
                 if let location = setLocation(target.id) {
                     setOptionsSheet(exerciseIndex: location.exercise, setIndex: location.set)
@@ -919,6 +934,11 @@ struct TrainingSessionView: View {
                 ClockField(title: "Fine", value: $session.end, fallback: Date())
                     .disabled(session.wasAbandoned == true)
                 SavedTrainingDurationView(session: session)
+                if session.end != nil, session.wasAbandoned != true {
+                    Button("Riapri riepilogo") { showingLocalReview = true }
+                        .buttonStyle(PivotSecondaryButton())
+                        .accessibilityIdentifier("workout-reopen-local-review")
+                }
                 if session.interruptions?.isEmpty == false, let effective = TrainingSessionSuspension.effectiveSeconds(session), effective < Double(Int.max) {
                     Text("Tempo effettivo, escluse le interruzioni: " + TrainingEffortTiming.clock(Int(effective)))
                         .font(.caption).accessibilityIdentifier("workout-effective-duration")
@@ -1840,8 +1860,13 @@ struct TrainingSessionView: View {
             : "Chiusura non confermata su disco. Tieni Pivot aperto e riprova a salvare."
     }
 
+    private var localReview: TrainingLocalReview? {
+        TrainingLocalReview.make(session: session, history: store.data.training?.sessions ?? [])
+    }
+
     private func finishAndExport() async {
         guard hasStarted, !store.locked, !finishing else { return }
+        let wasOpen = session.end == nil
         let completed: TrainingSession
         do { completed = try TrainingFinalization.completed(session) }
         catch { message = error.localizedDescription; return }
@@ -1859,6 +1884,11 @@ struct TrainingSessionView: View {
             return
         }
         let calendarResult = await syncCompletedWorkout()
+        if wasOpen {
+            message = "Allenamento salvato." + (calendarResult.map { " " + $0 } ?? "")
+            showingLocalReview = true
+            return
+        }
         do {
             export = try await store.trainingExportURL(completed)
             message = "Allenamento salvato. PDF conservato in Pivot." + (calendarResult.map { " " + $0 } ?? "")

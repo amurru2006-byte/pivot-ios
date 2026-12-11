@@ -328,6 +328,24 @@ final class TrainingUXInteractionTests: XCTestCase {
     }
 
 
+    func testSavedWorkoutShowsLocalReviewInsteadOfAutomaticPDF() {
+        let app = startGym(layout: true)
+        openImport(in: app); saveImport(in: app); activate(in: app)
+        tap(app.buttons["workout-day-test-a"], in: app)
+        tap(app.buttons["Inizia allenamento"], in: app)
+        let finish = app.buttons["finish-workout-top"]
+        tap(finish, in: app)
+        let title = app.staticTexts["workout-local-review"]
+        XCTAssertTrue(title.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["workout-local-review-counts"].label.contains("Serie registrate: 0"))
+        let close = app.buttons["workout-close-local-review"]
+        XCTAssertTrue(close.waitForExistence(timeout: 12))
+        close.tap()
+        let reopen = app.buttons["workout-reopen-local-review"]
+        tap(reopen, in: app)
+        XCTAssertTrue(title.waitForExistence(timeout: 15))
+    }
+
     func testClosingUnfinishedWorkoutKeepsResultsAndAllowsNewSession() {
         let app = startGym(layout: true)
         openImport(in: app); saveImport(in: app); activate(in: app)
