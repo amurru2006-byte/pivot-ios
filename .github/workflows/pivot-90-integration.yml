@@ -11,6 +11,7 @@ on:
         default: income
         options:
           - income
+          - guided
           - palestra-coach
           - all
 permissions:
@@ -29,7 +30,9 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          swift test --filter 'TrainingSetReassignmentTests|TrainingStructuredProgrammingTests|TrainingLocalReviewTests|TrainingSleepContextTests|TrainingLocalPrivacyTests|PivotNineIntegrationTests|IncomeSettlementTests' 2>&1 | tee coach-core.log
+          swift test --filter 'TrainingSetReassignmentTests|TrainingStructuredProgrammingTests|TrainingLocalReviewTests|TrainingSleepContextTests|TrainingLocalPrivacyTests|PivotNineIntegrationTests|IncomeSettlementTests|GuidedRepairRecipeTests|GuidedRepairAdvancePreviewTests' 2>&1 | tee coach-core.log
+          grep -Eq 'testReadOnlyPreviewThenConfirmationKeepsValidCashAndAudit.* passed' coach-core.log
+          grep -Eq 'testChangedLedgerRejectsOldPreviewWithoutAdditionalChanges.* passed' coach-core.log
           grep -Eq 'testTwoMovesRebuildLocalReviewAndHistoryAfterReload.* passed' coach-core.log
           grep -Eq 'testCancelsMistakenExtraWithoutChangingGenuineCashOrSettledLessons.* passed' coach-core.log
           grep -Eq 'testCancellingUsedMistakenAdvanceReopensOnlyUncoveredDebtAndIsAtomic.* passed' coach-core.log
@@ -102,7 +105,10 @@ jobs:
             grep -Eq "Test Case .* $exact.* passed|Test Case .*\\.$exact.* passed" "build/block4/$label.log"
             grep -Eq '^\*\* TEST (EXECUTE )?SUCCEEDED \*\*$' "build/block4/$label.log"
           }
-          case "${UI_SCOPE:-income}" in
+          case "${UI_SCOPE:-guided}" in
+            guided)
+              verify_ui GuidedRepairInteractionTests/testSettingsValidatesPreviewAndRequiresExplicitCorrection V9Guided
+              ;;
             income)
               verify_ui IncomeAdvanceCancellationInteractionTests/testMistakenAdvanceRequiresConfirmationAndPreservesRealReceipts V9Income
               ;;
@@ -112,6 +118,8 @@ jobs:
               verify_ui OnlineCoachInteractionTests/testConfiguredCoachRemainsLocalWithUnverifiedProvider V9LockedCoach
               ;;
             all)
+              verify_ui GuidedRepairInteractionTests/testSettingsValidatesPreviewAndRequiresExplicitCorrection V9Guided
+              restart_sim
               verify_ui IncomeAdvanceCancellationInteractionTests/testMistakenAdvanceRequiresConfirmationAndPreservesRealReceipts V9Income
               restart_sim
               verify_ui TrainingUXInteractionTests/testV9TwoMovedResultsAppearOnceInReopenedLocalReview V9Integrated
