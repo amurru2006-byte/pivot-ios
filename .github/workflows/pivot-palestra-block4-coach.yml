@@ -9,6 +9,10 @@ on:
       - 'Core/HealthImport.swift'
       - 'Pivot/Services/HealthService.swift'
       - 'Pivot/Services/PivotStore.swift'
+      - 'Pivot/Services/OnlineCoachService.swift'
+      - 'Pivot/Views/CoachView.swift'
+      - 'Pivot/Views/OnlineCoachSettingsView.swift'
+      - 'UITests/OnlineCoachInteractionTests.swift'
       - 'Tests/PivotCoreTests/TrainingSleepContextTests.swift'
       - 'Pivot/Views/TrainingLocalReviewCard.swift'
       - 'Pivot/Views/TrainingView.swift'
@@ -45,6 +49,8 @@ jobs:
           if grep -En 'URL(Session|Request)|URLProtocol|CoachV8Snapshot|OnlineCoachService|URLComponents|@EnvironmentObject|Logger[.(]|os_log|print\(|NSLog|UserDefaults|data\.coachState|retry' "${files[@]}" | grep -v -E ':[0-9]+:[[:space:]]*///'; then
             exit 1
           fi
+          grep -Fq 'guard Self.verifiedPersonalContextTransport,' Pivot/Services/OnlineCoachService.swift
+          grep -Fq 'guard onlineCoach.canUseConversation, !useLocal,' Pivot/Views/CoachView.swift
           grep -Eq 'testTrendUsesOnlyDistinctComparableSessionsAcrossAtLeastAWeek.* passed' coach-core.log
           grep -Eq 'testTimingPairsRealConfirmationsAndKeepsPlannedRecoverySeparate.* passed' coach-core.log
           grep -Eq 'testTimingExcludesInvalidatedLateAndInterruptedSamples.* passed' coach-core.log
@@ -81,12 +87,13 @@ jobs:
             xcodebuild test-without-building -xctestrun "$xctestrun" \
               -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
               -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 \
-              "-only-testing:PivotUITests/TrainingUXInteractionTests/$1" \
+              "-only-testing:PivotUITests/$1" \
               -resultBundlePath "build/$2.xcresult" 2>&1 | tee "build/block4/$2.log"
           }
           verify_ui() {
-            local exact="$1" label="$2"
-            if ! run_ui "$exact" "$label"; then
+            local selector="$1" label="$2"
+            local exact="${selector##*/}"
+            if ! run_ui "$selector" "$label"; then
               # Retry solely if UI accessibility startup failed before any test case started.
               if ! grep -Fq 'Timed out waiting for AX loaded notification' "build/block4/$label.log" ||
                  grep -Eq '^Test Case .* started[.]' "build/block4/$label.log"; then
@@ -94,11 +101,13 @@ jobs:
               fi
               restart_sim
               label="${label}Retry"
-              run_ui "$exact" "$label"
+              run_ui "$selector" "$label"
             fi
             grep -Eq "Test Case .* $exact.* passed|Test Case .*\\.$exact.* passed" "build/block4/$label.log"
             grep -Eq '^\*\* TEST (EXECUTE )?SUCCEEDED \*\*$' "build/block4/$label.log"
           }
-          verify_ui testCompactWorkoutPDFContent Block4Report
+          verify_ui OnlineCoachInteractionTests/testConfiguredCoachRemainsLocalWithUnverifiedProvider Block4LockedCoach
           restart_sim
-          verify_ui testSavedWorkoutShowsLocalReviewInsteadOfAutomaticPDF Block4Review
+          verify_ui TrainingUXInteractionTests/testCompactWorkoutPDFContent Block4Report
+          restart_sim
+          verify_ui TrainingUXInteractionTests/testSavedWorkoutShowsLocalReviewInsteadOfAutomaticPDF Block4Review

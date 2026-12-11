@@ -21,6 +21,31 @@ final class OnlineCoachInteractionTests: XCTestCase {
         let approve = app.buttons["coach-online-approve"]
         XCTAssertTrue(approve.waitForExistence(timeout: 12)); scrollControlIntoView(approve, in: app); approve.tap()
     }
+    func testConfiguredCoachRemainsLocalWithUnverifiedProvider() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--interaction-test", "--online-coach-privacy-locked-test"]
+        app.launch()
+        let coach = app.buttons["open-pivot-coach"]
+        XCTAssertTrue(coach.waitForExistence(timeout: 20)); coach.tap()
+        let reason = app.staticTexts["coach-cloud-local-only"]
+        XCTAssertTrue(reason.waitForExistence(timeout: 15))
+        let count = app.staticTexts["coach-online-fixture-requests"]
+        XCTAssertTrue(count.exists)
+        XCTAssertEqual(count.label, "Richieste sintetiche: 0")
+        let synthetic = "Organizza il pomeriggio QA"
+        _ = enter(synthetic, in: app)
+        XCTAssertFalse(app.buttons["coach-rewrite"].exists)
+        let send = app.buttons["coach-send"]
+        scrollControlIntoView(send, in: app); send.tap()
+        let sent = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@", "coach-user-message", synthetic)).firstMatch
+        scrollControlIntoView(sent, in: app)
+        XCTAssertTrue(sent.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["coach-online-approve"].exists)
+        XCTAssertFalse(app.buttons["coach-online-local-toggle"].exists)
+        XCTAssertEqual(count.label, "Richieste sintetiche: 0")
+    }
+
     func testRewriteIsSeparateFromSendingAndOriginalCanBeRestored() {
         let app = actionApp(), original = "Devo comprare latte uova farina."
         let input = enter(original, in: app)
