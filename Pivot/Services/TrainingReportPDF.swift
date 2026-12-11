@@ -63,35 +63,16 @@ enum TrainingReportPDF {
                 let plan = session.prescriptionSnapshot?.planName ?? session.programName ?? library.plans.first { $0.id == session.planID }?.payload.name ?? "Scheda registrata nel diario"
                 let done = session.exercises.flatMap(\.sets).filter(\.done).count
                 let skipped = session.exercises.reduce(0) { $0 + ($1.skipped == true ? $1.sets.count : $1.sets.filter { $0.skipped == true }.count) }
-                let phase = "Fase dichiarata: \(session.phase?.label ?? "non dichiarata")"
+                let phase = session.phase.map { "Fase dichiarata: " + $0.label }
                 let counts = "\(session.exercises.count) esercizi · \(done) serie fatte · \(skipped) non svolte"
                 let headerHeight = page.textHeight(session.dayName, size: 23, weight: .bold)
                     + page.textHeight(plan, size: 11, weight: .medium)
-                    + page.textHeight(phase, size: 9) + 57 + page.textHeight(counts, size: 10)
+                    + (phase.map { page.textHeight($0, size: 9) } ?? 0) + 57 + page.textHeight(counts, size: 10)
                 page.ensure(headerHeight)
                 page.text(session.dayName, size: 23, weight: .bold, color: ReportCanvas.ink)
                 page.text(plan, size: 11, weight: .medium, color: ReportCanvas.accent)
-                page.text(phase, size: 9, color: ReportCanvas.muted)
+                if let phase { page.text(phase, size: 9, color: ReportCanvas.muted) }
                 if let week = session.programWeekNumber { page.text("Programma · W\(week)", size: 10) }
-                if let maxes = session.trainingMaxSnapshot {
-                    page.text("TM della sessione: " + maxes.keys.sorted().map { "\($0) \(maxes[$0]!.formatted()) kg" }.joined(separator: " · "), size: 9)
-                }
-                if let original = session.prescriptionSnapshot {
-                    page.text("Prescrizione all’avvio · " + PivotDate.shortDate(original.capturedAt) + " " + PivotDate.time(original.capturedAt), size: 9)
-                    page.text("Fase all’avvio: " + (original.phase?.label ?? "non dichiarata"), size: 9)
-                    if let notes = original.weekNotes, !notes.isEmpty { page.note("NOTE SETTIMANA ALL’AVVIO", notes) }
-                    // Recorded results and intentional session corrections remain
-                    // in the normal tables below; this is the immutable source.
-                    for exercise in original.day.exercises {
-                        page.text("Originale: " + exercise.name + " · " + exercise.variantLabel, size: 9)
-                        if !exercise.coachNotes.isEmpty { page.note("NOTE ORIGINALI", exercise.coachNotes) }
-                        for set in exercise.prescribedSets ?? [] {
-                            page.text(TrainingPrescriptionText.label(set, exercise: exercise,
-                                loadKg: TrainingLoad.resolve(set, exercise: exercise,
-                                    maxes: original.trainingMaxes ?? [:], increment: original.loadIncrementKg ?? 2.5)), size: 9)
-                        }
-                    }
-                }
                 page.summary([
                     ("DATA", PivotDate.shortDate(session.start)),
                     ("INIZIO / FINE", "\(PivotDate.time(session.start)) / \(session.end.map(PivotDate.time) ?? "in corso")"),
@@ -103,14 +84,17 @@ enum TrainingReportPDF {
                     page.ensure(100); page.y += 8
                     page.text(heading, size: 15, weight: .bold, color: ReportCanvas.accent, gap: 4)
                     if !log.exercise.variantLabel.isEmpty { page.text("Variante: " + log.exercise.variantLabel, size: 10) }
-                    page.text("Programma: \(log.exercise.prescriptionSummary) · Recupero base: \(log.exercise.restSeconds) s", size: 10, color: ReportCanvas.muted, gap: 6)
+                    if log.sets.allSatisfy({ $0.prescription == nil }) {
+                        page.text("Programma: \(log.exercise.prescriptionSummary)", size: 10, color: ReportCanvas.muted, gap: 6)
+                    }
                     if !log.exercise.coachNotes.isEmpty { page.note("INDICAZIONI PT", log.exercise.coachNotes) }
                     if let reason = log.skipReason { page.note(log.skipped == true ? "ESERCIZIO NON SVOLTO" : "SERIE NON SVOLTE", reason) }
                     if log.skipped == true && log.skipReason == nil { page.text("ESERCIZIO NON SVOLTO", size: 10, weight: .semibold, color: ReportCanvas.muted) }
+                    var lastTarget: String?
                     for (row, set) in log.sets.enumerated() {
                         let isSkipped = log.skipped == true || set.skipped == true
                         let status = isSkipped ? "NON SVOLTA" : set.done ? "FATTA" : "DA FARE"
-                        let group = (set.supersetGroup ?? "").isEmpty ? "" : " · gruppo " + set.supersetGroup!
+                        let group = (set.supersetGroup ?? "").isEmpty ? "" : " · superset"
                         let kind = set.resolvedKind.label + group + (set.reachesFailure ? " · cedimento" : "") + (set.isAdditional == true ? " · extra" : "")
                         let performance = isSkipped ? (set.explicitlySkippedHold(log.exercise)
                             ? (log.exercise.separateSides == true ? "Sx 0 s / Dx 0 s" : "0 s") : "—")
@@ -118,33 +102,52 @@ enum TrainingReportPDF {
                         let cells = [
                             String(set.number), kind,
                             performance,
-                            "Prev. \(TrainingRecovery.normal(set, exercise: log.exercise)) s" + (set.appliedRestSeconds.map { " · avviato \($0) s" } ?? "") + "\nEff. \(set.actualRestSeconds.map { "\($0) s" } ?? "—")",
+                            timeLines(set, exercise: log.exercise, session: session).joined(separator: "\n"),
                             set.completedAt.map(PivotDate.time) ?? "—", status
                         ]
                         if row == 0 { page.ensureTableSpace(heading, firstCells: cells); page.tableHeader() }
                         page.tableRow(cells, striped: row.isMultiple(of: 2), done: set.done, heading: heading)
-                        if let p = set.prescription {
-                            page.text("Prescritto: " + TrainingPrescriptionText.label(p, exercise: log.exercise, loadKg: set.prescribedLoadKg), size: 9, color: ReportCanvas.muted)
+                        let target = set.prescription.map {
+                            TrainingPrescriptionText.label($0, exercise: log.exercise, loadKg: set.prescribedLoadKg)
                         }
-                        if set.prescription != nil || set.actualRPE != nil || set.actualRIR != nil {
-                            page.text("RPE effettivo: \(set.actualRPE?.formatted() ?? "—") · RIR: \(set.actualRIR?.formatted() ?? "—")" + (set.attemptOutcome.map { " · esito \($0.rawValue)" } ?? ""), size: 9)
+                        if let target, target != lastTarget {
+                            page.text("Obiettivo: " + target, size: 9, color: ReportCanvas.muted)
                         }
+                        lastTarget = target
+                        var effort: [String] = []
+                        if let value = set.actualRPE { effort.append("RPE " + value.formatted()) }
+                        if let value = set.actualRIR { effort.append("RIR " + value.formatted()) }
+                        if let outcome = set.attemptOutcome { effort.append(outcome == .notAttempted ? "Tentativo non svolto" : "Esito: " + outcome.rawValue) }
+                        if !effort.isEmpty { page.text(effort.joined(separator: " · "), size: 9) }
+                        if let note = set.note { page.note("NOTA SERIE", note) }
                         if let kg = set.legacyKG, let reps = set.legacyReps {
                             page.text("Conversione isometria: originale conservato \(kg.formatted()) kg × \(reps).", size: 9, color: ReportCanvas.muted)
                         }
                     }
                     page.y += 6
-                    if let last = library.previous(exerciseID: log.id, before: session.start, excluding: session.id) {
-                        page.note("PRECEDENTE", last.sets.filter(\.done).map { TrainingReports.performance($0, exercise: last.exercise) }.joined(separator: "; "))
-                    }
                     if !log.notes.isEmpty { page.note("NOTE SESSIONE / REGOLAZIONI MACCHINA", log.notes) }
-                    if let tip = TrainingPersonalLibrary.tip(for: log.exercise, in: library), !tip.isEmpty {
-                        page.note("PROMEMORIA PERSONALI", tip)
-                    }
                 }
                 if !session.notes.isEmpty { page.note("NOTE ALLENAMENTO", session.notes) }
             }
         }
+    }
+
+    private static func timeLines(_ set: TrainingSet, exercise: TrainingExercise, session: TrainingSession) -> [String] {
+        var lines = ["Previsto \(TrainingRecovery.normal(set, exercise: exercise)) s"]
+        if set.appliedRestSeconds == 0 { lines.append("Timer non avviato") }
+        else if let applied = set.appliedRestSeconds { lines.append("Timer \(applied) s") }
+        guard set.done, session.retroactiveRecordedAt == nil else { return lines }
+        if let observed = set.actualRestSeconds, observed >= 0 { lines.append("Timer rilevato \(observed) s") }
+        if let sample = set.effortTiming, sample.isValid, let interval = sample.interval {
+            let observed = interval.completedAt.timeIntervalSince(interval.previousConfirmation)
+            if (0...172_800).contains(observed) {
+                lines.append("Tra conferme \(Int(observed)) s")
+                if session.durationExcluded != true && sample.eligibleForLearning && interval.learningWeight == 1 {
+                    lines.append("Campione regolare")
+                } else { lines.append("Campione non pieno") }
+            }
+        }
+        return lines
     }
 }
 
@@ -171,7 +174,7 @@ private final class ReportCanvas {
         draw("PIVOT", x: 36, y: 24, size: 15, weight: .heavy, color: Self.accent)
         draw("DIARIO DI ALLENAMENTO", x: 110, y: 28, size: 9, weight: .semibold, color: Self.muted)
         line(at: 52)
-        draw("Per il personal trainer · Recupero previsto / effettivo in secondi · — = non registrato", x: 36, y: 801, size: 8, color: Self.muted)
+        draw("Per il personal trainer · Recupero previsto e timer separati dall’intervallo tra conferme", x: 36, y: 801, size: 8, color: Self.muted)
         draw(String(number), x: 548, y: 801, size: 9, weight: .semibold, color: Self.accent)
     }
     func ensure(_ height: CGFloat) { if y + height > 782 { begin() } }

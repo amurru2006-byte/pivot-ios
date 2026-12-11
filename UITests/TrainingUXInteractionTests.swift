@@ -348,6 +348,17 @@ final class TrainingUXInteractionTests: XCTestCase {
         let reopen = app.buttons["workout-reopen-local-review"]
         tap(reopen, in: app)
         XCTAssertTrue(title.waitForExistence(timeout: 15))
+        let report = app.navigationBars["Report per il PT"]
+        XCTAssertFalse(report.exists)
+        tap(app.buttons["workout-export-local-review"], in: app)
+        XCTAssertTrue(report.waitForExistence(timeout: 30))
+    }
+
+    func testCompactWorkoutPDFContent() {
+        let app = startGym(extraArguments: ["--report-test"])
+        tap(app.buttons["report-fixture"], in: app)
+        let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "PDF verificato:")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 25))
     }
 
     func testClosingUnfinishedWorkoutKeepsResultsAndAllowsNewSession() {

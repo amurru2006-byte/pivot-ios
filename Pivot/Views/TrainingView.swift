@@ -731,6 +731,9 @@ struct TrainingSessionView: View {
     @State private var message: String?
     @State private var export: URL?
     @State private var sharing = false
+    @State private var showingReviewPDF = false
+    @State private var reviewPDFBusy = false
+    @State private var reviewPDFError: String?
     @State private var showingLocalReview = false
     @State private var hasStarted: Bool
     @State private var selectingExercise = false
@@ -858,9 +861,16 @@ struct TrainingSessionView: View {
                         if let review = localReview {
                             TrainingLocalReviewCard(review: review,
                                 sleep: store.data.settings.healthEnabled == true ? session.sleepContext : nil)
+                            Button("Prepara PDF per il PT") { Task { await exportFromReview() } }
+                                .buttonStyle(PivotSecondaryButton()).disabled(reviewPDFBusy || store.locked || store.isRestoring)
+                                .accessibilityIdentifier("workout-export-local-review")
+                            if let reviewPDFError { Text(reviewPDFError).font(.caption) }
                         }
                     }
                     .navigationTitle("Riepilogo")
+                    .sheet(isPresented: $showingReviewPDF) {
+                        if let export { TrainingReportPreview(url: export) }
+                    }
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Chiudi") { showingLocalReview = false }
@@ -1867,6 +1877,17 @@ struct TrainingSessionView: View {
 
     private var localReview: TrainingLocalReview? {
         TrainingLocalReview.make(session: session, history: store.data.training?.sessions ?? [])
+    }
+
+    @MainActor private func exportFromReview() async {
+        guard session.end != nil, !reviewPDFBusy, !store.locked, !store.isRestoring else { return }
+        reviewPDFBusy = true
+        reviewPDFError = nil
+        defer { reviewPDFBusy = false }
+        do {
+            export = try await store.trainingExportURL(session)
+            if showingLocalReview { showingReviewPDF = true }
+        } catch { reviewPDFError = "Non sono riuscito a preparare il PDF: " + error.localizedDescription }
     }
 
     private func finishAndExport() async {

@@ -12,6 +12,8 @@ on:
       - 'Tests/PivotCoreTests/TrainingSleepContextTests.swift'
       - 'Pivot/Views/TrainingLocalReviewCard.swift'
       - 'Pivot/Views/TrainingView.swift'
+      - 'Pivot/Services/TrainingReportPDF.swift'
+      - 'Pivot/Services/TrainingReportFixture.swift'
       - 'Tests/PivotCoreTests/TrainingLocalReviewTests.swift'
       - 'Tests/PivotCoreTests/TrainingLocalPrivacyTests.swift'
       - 'UITests/TrainingUXInteractionTests.swift'
@@ -74,7 +76,7 @@ jobs:
           run_ui() {
             xcodebuild test-without-building -xctestrun "$xctestrun" \
               -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
-              -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600 \
+              -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 \
               "-only-testing:PivotUITests/TrainingUXInteractionTests/$1" \
               -resultBundlePath "build/$2.xcresult" 2>&1 | tee "build/block4/$2.log"
           }
@@ -93,4 +95,6 @@ jobs:
             grep -Eq "Test Case .* $exact.* passed|Test Case .*\\.$exact.* passed" "build/block4/$label.log"
             grep -Eq '^\*\* TEST (EXECUTE )?SUCCEEDED \*\*$' "build/block4/$label.log"
           }
+          verify_ui testCompactWorkoutPDFContent Block4Report
+          restart_sim
           verify_ui testSavedWorkoutShowsLocalReviewInsteadOfAutomaticPDF Block4Review
