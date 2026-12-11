@@ -136,7 +136,11 @@ enum TrainingEdits {
     }
     static func add(to session: inout TrainingSession, exercise: TrainingExercise, library: TrainingLibrary) throws {
         guard exercise.isValid, !session.exercises.contains(where: { $0.id == exercise.id }), session.exercises.count < 40 else { throw TrainingError.invalidPlan }
-        session.exercises.append(newLog(exercise, library: library, before: session.start))
+        var extra = withSavedCatalog(exercise, library: library)
+        // Prescription IDs belong to their original plan occurrence, not a catalog
+        // choice added to this session. Keep the movement and its entry mode.
+        extra.prescribedSets = nil
+        session.exercises.append(newLog(extra, library: library, before: session.start))
     }
     private static func newLog(_ exercise: TrainingExercise, library: TrainingLibrary, before date: Date) -> TrainingExerciseLog {
         let previous = library.previous(exerciseID: exercise.canonicalID, before: date)
@@ -144,6 +148,7 @@ enum TrainingEdits {
         resolved.isometric = exercise.isometric ?? previous?.exercise.isometric
         resolved.separateSides = exercise.separateSides ?? previous?.exercise.separateSides
         resolved.weightedHold = exercise.weightedHold ?? previous?.exercise.weightedHold
+        resolved.bodyweightOnly = exercise.bodyweightOnly ?? previous?.exercise.bodyweightOnly
         return TrainingExerciseLog(exercise: resolved, sets: TrainingSetTemplate.next(previous: previous, prescribedWorkingSets: exercise.sets))
     }
 }

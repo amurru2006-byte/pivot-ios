@@ -1,0 +1,73 @@
+name: Pivot Palestra Workout Fixes
+on:
+  push:
+    branches: ['codex/pivot-palestra-workout-fixes']
+permissions:
+  contents: read
+jobs:
+  forecast-core:
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run targeted structured workout Core tests
+        shell: bash
+        run: |
+          set -o pipefail
+          swift test --filter TrainingStructuredProgrammingTests 2>&1 | tee forecast-core.log
+          grep -Eq 'Executed [1-9][0-9]* tests?, with 0 failures' forecast-core.log
+          grep -Eq 'testAdditionalRoundAndWorkingSetKeepTargetsAndNoCompletedData.* passed' forecast-core.log
+          grep -Eq 'testExtraMovementInStructuredSessionDoesNotRevisePlan.* passed' forecast-core.log
+      - name: Compile Pivot for iPhone Simulator
+        shell: bash
+        run: |
+          bash Scripts/prepare-ios-ci.sh
+          mkdir -p build/block3
+          xcrun simctl list devices available -j |
+            jq '{devices: {"com.apple.CoreSimulator.SimRuntime.iOS-26-2": .devices["com.apple.CoreSimulator.SimRuntime.iOS-26-2"]}}' > build/block3/devices.json
+          selected="$(python3 Scripts/select_simulator.py build/block3/devices.json --metadata-out build/block3/simulator.json)"
+          echo "PIVOT_SIMULATOR=$selected" >> "$GITHUB_ENV"
+          xcodebuild -project Pivot.xcodeproj -scheme Pivot -configuration Debug \
+            -destination "platform=iOS Simulator,id=$selected" -derivedDataPath build/Block3Simulator \
+            -parallel-testing-enabled NO -jobs 2 'OTHER_SWIFT_FLAGS=$(inherited) -j2' ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- \
+            CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            "CODE_SIGN_ENTITLEMENTS=$PWD/Scripts/simulator-keychain.entitlements" build-for-testing
+      - name: Verify both iPhone Simulator journeys in isolated launches
+        shell: bash
+        run: |
+          set -o pipefail
+          xctestrun="$(find build/Block3Simulator/Build/Products -maxdepth 1 -name '*.xctestrun' -type f -print -quit)"
+          test -n "$xctestrun"
+          restart_sim() {
+            xcrun simctl shutdown "$PIVOT_SIMULATOR" >/dev/null 2>&1 || true
+            xcrun simctl boot "$PIVOT_SIMULATOR"
+            xcrun simctl bootstatus "$PIVOT_SIMULATOR" -b
+          }
+          run_ui() {
+            xcodebuild test-without-building -xctestrun "$xctestrun" \
+              -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
+              -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600 \
+              "-only-testing:PivotUITests/TrainingUXInteractionTests/$1" \
+              -resultBundlePath "build/$2.xcresult" 2>&1 | tee "build/block3/$2.log"
+          }
+          verify_ui() {
+            local exact="$1" label="$2"
+            if ! run_ui "$exact" "$label"; then
+              # Retry solely if UI accessibility startup failed before any test case started.
+              if ! grep -Fq 'Timed out waiting for AX loaded notification' "build/block3/$label.log" ||
+                 grep -Eq '^Test Case .* started[.]' "build/block3/$label.log"; then
+                return 1
+              fi
+              restart_sim
+              label="${label}Retry"
+              run_ui "$exact" "$label"
+            fi
+            grep -Eq "Test Case .* $exact.* passed|Test Case .*\\.$exact.* passed" "build/block3/$label.log"
+            grep -Eq '^\*\* TEST (EXECUTE )?SUCCEEDED \*\*$' "build/block3/$label.log"
+          }
+          verify_ui testHeavySlowDropHasOneConfirmationAndStartsRecoveryAfterTheRound WorkoutRound

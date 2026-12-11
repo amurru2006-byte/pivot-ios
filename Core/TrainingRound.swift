@@ -75,6 +75,77 @@ struct TrainingRound: Identifiable {
 }
 
 enum TrainingSessionAdjustments {
+    static func addWorking(in log: inout TrainingExerciseLog, maxes: [String: Double], increment: Double) throws {
+        guard log.sets.count < 60 else { throw TrainingError.invalidPlan }
+        let previous = log.sets.last { $0.resolvedKind != .warmup && $0.prescription?.sequenceGroupID == nil }
+        var template = previous?.prescription ?? log.exercise.prescribedSets?.first { $0.kind == .working }
+        if template?.kind == .testAttempt || template?.kind == .dropSet { template = nil }
+        if var target = template {
+            target.id = UUID()
+            target.kind = .working
+            target.sequenceGroupID = nil; target.roundNumber = nil; target.sequenceOrder = nil
+            target.side = nil; target.loadChangeBefore = nil; target.dropSetParentSetID = nil
+            log.sets.append(draft(target, exercise: log.exercise, maxes: maxes, increment: increment))
+        } else {
+            var set = TrainingSet(number: 1, kind: .working, restSeconds: previous?.restSeconds, isAdditional: true)
+            if log.exercise.usesDuration {
+                set.externalLoadKg = previous?.externalLoadKg ?? previous?.kg
+                set.durationSeconds = previous?.durationSeconds
+                set.leftSeconds = previous?.leftSeconds; set.rightSeconds = previous?.rightSeconds
+            } else if log.exercise.separateSides == true {
+                set.leftLoadKg = previous?.leftLoadKg; set.rightLoadKg = previous?.rightLoadKg
+                set.leftReps = previous?.leftReps; set.rightReps = previous?.rightReps
+            } else {
+                set.kg = previous?.kg; set.reps = previous?.reps
+            }
+            log.sets.append(set)
+        }
+        log.sets = TrainingSetTemplate.renumbered(log.sets)
+    }
+
+    static func addRound(in log: inout TrainingExerciseLog, maxes: [String: Double], increment: Double) throws {
+        let originalLog = log
+        guard let source = originalLog.sets.lazy.filter({ $0.isAdditional != true })
+            .compactMap({ TrainingRound.containing($0, in: originalLog) }).first else {
+            throw TrainingError.invalidPlan
+        }
+        let rows = source.components.filter { $0.isAdditional != true }.compactMap(\.prescription)
+        guard rows.contains(where: { $0.kind == .dropSet }), log.sets.count + rows.count <= 60 else { throw TrainingError.invalidPlan }
+        let number = (log.sets.compactMap { $0.prescription?.roundNumber }.max() ?? 0) + 1
+        guard number <= 30 else { throw TrainingError.invalidPlan }
+        guard Set(rows.map(\.id)).count == rows.count else { throw TrainingError.invalidPlan }
+        let group = UUID(), ids = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, UUID()) })
+        let candidates = rows.enumerated().map { index, old -> TrainingSet in
+            var target = old
+            target.id = ids[old.id]!
+            target.dropSetParentSetID = old.dropSetParentSetID.flatMap { ids[$0] }
+            target.sequenceGroupID = group; target.roundNumber = number; target.sequenceOrder = index + 1
+            return draft(target, exercise: log.exercise, maxes: maxes, increment: increment)
+        }
+        var updated = log
+        updated.sets = TrainingSetTemplate.renumbered(log.sets + candidates)
+        guard valid(updated, maxes: maxes) else { throw TrainingError.invalidPlan }
+        log = updated
+    }
+
+    private static func draft(_ target: TrainingSetPrescription, exercise: TrainingExercise, maxes: [String: Double], increment: Double) -> TrainingSet {
+        let load = TrainingLoad.resolve(target, exercise: exercise, maxes: maxes, increment: increment)
+        var set = TrainingSet(number: 1, kind: target.kind, restSeconds: target.restSeconds, isAdditional: true, prescription: target)
+        set.prescribedLoadKg = load
+        if exercise.usesDuration {
+            if exercise.weightedHold == true { set.externalLoadKg = load }
+            if exercise.separateSides == true {
+                set.leftSeconds = target.targetDurationSeconds; set.rightSeconds = target.targetDurationSeconds
+            } else { set.durationSeconds = target.targetDurationSeconds }
+        } else if exercise.separateSides == true {
+            if target.side != .right { set.leftLoadKg = load; set.leftReps = target.targetReps }
+            if target.side != .left { set.rightLoadKg = load; set.rightReps = target.targetReps }
+        } else {
+            set.kg = load; set.reps = target.targetReps
+        }
+        return set
+    }
+
     static func canRemove(at index: Int, in log: TrainingExerciseLog) -> Bool {
         var copy = log
         do { try remove(at: index, in: &copy); return true } catch { return false }
@@ -118,11 +189,31 @@ enum TrainingSessionAdjustments {
         guard Set(rows.map(\.id)).count == rows.count else { return false }
         for set in log.sets where set.isAdditional == true && set.prescription != nil {
             let p = set.prescription!
-            guard !original.contains(where: { $0.id == p.id }), p.kind == .dropSet, p.isValid,
-                  p.targetLoadKg == nil, p.targetPercentOfTrainingMax == nil,
-                  let parent = rows.first(where: { $0.id == p.dropSetParentSetID }), ![.warmup, .dropSet, .testAttempt].contains(parent.kind),
-                  parent.sequenceGroupID == p.sequenceGroupID, parent.roundNumber == p.roundNumber,
-                  parent.side == p.side else { return false }
+            guard !original.contains(where: { $0.id == p.id }), p.isValid else { return false }
+            var template = log.exercise
+            if p.sequenceGroupID == nil {
+                template.sets = 1
+                guard p.kind == .working, p.side == nil,
+                      TrainingPrescriptionValidation.sets([p], exercise: template, maxes: maxes) else { return false }
+            } else {
+                let members = TrainingSequence.members(of: set, in: log)
+                let belongsToOriginal = original.contains { $0.sequenceGroupID == p.sequenceGroupID && $0.roundNumber == p.roundNumber }
+                if belongsToOriginal || p.kind == .dropSet && p.targetLoadKg == nil && p.targetReps == nil {
+                    // Individual drop component still follows the original parent rule.
+                    guard p.kind == .dropSet, p.targetLoadKg == nil, p.targetPercentOfTrainingMax == nil,
+                          members.contains(where: { member in
+                              let parent = member.prescription
+                              return parent?.id == p.dropSetParentSetID && parent?.side == p.side
+                                  && ![TrainingSetKind.warmup, .dropSet, .testAttempt].contains(member.resolvedKind)
+                          }) else { return false }
+                } else {
+                    let additionalRound = members.compactMap(\.prescription)
+                    template.sets = additionalRound.count
+                    guard members.allSatisfy({ $0.isAdditional == true }),
+                          additionalRound.contains(where: { $0.kind == .dropSet }),
+                          TrainingPrescriptionValidation.sets(additionalRound, exercise: template, maxes: maxes) else { return false }
+                }
+            }
         }
         for set in log.sets where set.prescription?.sequenceGroupID != nil {
             let members = TrainingSequence.members(of: set, in: log)

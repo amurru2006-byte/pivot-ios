@@ -34,6 +34,52 @@ final class TrainingStructuredProgrammingTests: XCTestCase {
             } else { value.exercises[0].sets[i].reps = 10 }
         }
     }
+    func testAdditionalRoundAndWorkingSetKeepTargetsAndNoCompletedData() throws {
+        var lib = try library(program(.round))
+        var s = try session(lib)
+        let before = s.prescriptionSnapshot, original = s.exercises[0].sets
+        try TrainingSessionAdjustments.addRound(in: &s.exercises[0], maxes: s.trainingMaxSnapshot ?? [:], increment: 2.5)
+        let extras = Array(s.exercises[0].sets.dropFirst(original.count))
+        XCTAssertEqual(extras.map(\.performedSide), [.right, .left, .left, .right])
+        XCTAssertEqual(extras.map { $0.prescription?.targetLoadKg }, [36, 36, 20, 20])
+        XCTAssertEqual(Set(extras.map(\.id)).intersection(original.map(\.id)).count, 0)
+        XCTAssertTrue(extras.allSatisfy { !$0.isResolved && $0.actualRIR == nil && $0.completedAt == nil && !$0.reachesFailure })
+        XCTAssertNotNil(TrainingRound.containing(extras[0], in: s.exercises[0]))
+        try TrainingSessionAdjustments.addWorking(in: &s.exercises[0], maxes: s.trainingMaxSnapshot ?? [:], increment: 2.5)
+        let plain = try XCTUnwrap(s.exercises[0].sets.last)
+        XCTAssertNil(plain.prescription?.sequenceGroupID)
+        XCTAssertTrue(plain.usesPairedRepEntry(s.exercises[0].exercise))
+        XCTAssertEqual(plain.leftLoadKg, 36)
+        XCTAssertEqual(plain.rightReps, 10)
+        XCTAssertFalse(plain.done)
+        XCTAssertEqual(s.prescriptionSnapshot, before)
+        lib.sessions = [s]
+        try lib.validate()
+    }
+
+    func testExtraMovementInStructuredSessionDoesNotRevisePlan() throws {
+        var lib = try library(program())
+        var s = try session(lib)
+        let plan = lib.activePlan, snapshot = s.prescriptionSnapshot
+        let extra = TrainingExercise(id: "single-leg-extra", name: "Single-leg Press", sets: 2,
+            reps: "8", restSeconds: 75, coachNotes: "", separateSides: true, exerciseID: "single_leg_press")
+        var selected = extra
+        selected.prescribedSets = [.init(targetReps: 8), .init(targetReps: 8)]
+        // Before the fix a catalog choice with its own prescription appended
+        // generic rows but retained prescription metadata, failing validation.
+        var old = s
+        old.exercises.append(.init(exercise: selected, sets: TrainingSetTemplate.next(previous: nil, prescribedWorkingSets: 2)))
+        var oldLibrary = lib; oldLibrary.sessions = [old]
+        XCTAssertThrowsError(try oldLibrary.validate())
+        try TrainingEdits.add(to: &s, exercise: selected, library: lib)
+        XCTAssertEqual(s.exercises.last?.exercise.canonicalID, extra.canonicalID)
+        XCTAssertEqual(s.exercises.last?.exercise.separateSides, true)
+        XCTAssertEqual(s.prescriptionSnapshot, snapshot)
+        XCTAssertEqual(lib.activePlan?.payload, plan?.payload)
+        lib.sessions = [s]
+        try lib.validate()
+    }
+
     private func bytes(_ value: some Encodable) throws -> Data {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]; return try encoder.encode(value)
     }

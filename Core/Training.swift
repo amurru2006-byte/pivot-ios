@@ -191,9 +191,17 @@ struct TrainingSet: Codable, Identifiable, Equatable {
             && kg == nil && prescribedLoadKg == nil && prescription?.targetLoadKg == nil
             && prescription?.targetPercentOfTrainingMax == nil
     }
+    // Older resolved, prescription-free rows can carry one combined value;
+    // display that value as recorded rather than inventing left/right results.
+    func usesPairedRepEntry(_ exercise: TrainingExercise) -> Bool {
+        guard exercise.separateSides == true, !exercise.usesDuration else { return false }
+        let hasSideData = leftReps != nil || rightReps != nil || leftLoadKg != nil || rightLoadKg != nil
+        let legacyScalar = isAdditional != true && prescription == nil && !hasSideData && (kg != nil || reps != nil)
+        return !legacyScalar
+    }
     func showsStandardLoadField(_ exercise: TrainingExercise) -> Bool {
         if exercise.usesDuration { return exercise.weightedHold == true }
-        if exercise.separateSides == true && prescription != nil { return false }
+        if usesPairedRepEntry(exercise) { return false }
         return !usesRepOnlyEntry(exercise)
     }
     func canComplete(_ exercise: TrainingExercise) -> Bool {
@@ -208,7 +216,7 @@ struct TrainingSet: Codable, Identifiable, Equatable {
                 : (durationSeconds ?? 0) > 0
             return valid && (exercise.weightedHold != true || ((externalLoadKg ?? kg).map { $0.isFinite && $0 >= 0 } ?? false))
         }
-        if exercise.separateSides == true && (prescription != nil || leftReps != nil || rightReps != nil) {
+        if usesPairedRepEntry(exercise) {
             let left = leftLoadKg.map { $0.isFinite && $0 >= 0 } == true && (leftReps ?? 0) > 0
             let right = rightLoadKg.map { $0.isFinite && $0 >= 0 } == true && (rightReps ?? 0) > 0
             if performedSide == .left { return left }

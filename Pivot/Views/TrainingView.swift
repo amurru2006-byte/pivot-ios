@@ -554,7 +554,7 @@ private struct RetroactiveWorkoutEditor: View {
                     } else {
                         IntegerField(title: "Durata · s", value: $draft.exercises[ei].sets[si].durationSeconds)
                     }
-                } else if !(exercise.separateSides == true && set.prescription != nil) {
+                } else if !set.usesPairedRepEntry(exercise) {
                     if set.showsStandardLoadField(exercise) {
                         DecimalField(title: "Carico", unit: "kg", value: $draft.exercises[ei].sets[si].kg)
                             .accessibilityIdentifier("retroactive-weight-\(ei)-\(si)")
@@ -784,8 +784,10 @@ struct TrainingSessionView: View {
                 exerciseCard(index)
             }
             PivotCard {
-                Toggle("Aggiorna anche la scheda per le prossime volte", isOn: $applyToPlan)
-                Text(applyToPlan ? "Il cambio aggiorna anche il giorno corrispondente della scheda, conservando la versione precedente." : "Aggiunte e sostituzioni valgono solo per questo allenamento.").font(.caption).foregroundStyle(PivotTheme.muted)
+                if session.programID == nil {
+                    Toggle("Aggiorna anche la scheda per le prossime volte", isOn: $applyToPlan)
+                }
+                Text(applyToPlan && session.programID == nil ? "Il cambio aggiorna anche il giorno corrispondente della scheda, conservando la versione precedente." : "Aggiunte e sostituzioni valgono solo per questo allenamento.").font(.caption).foregroundStyle(PivotTheme.muted)
                 Button("Aggiungi esercizio extra") { replacementID = nil; selectingExercise = true }.buttonStyle(PivotSecondaryButton()).disabled(!hasStarted || store.locked).accessibilityIdentifier("add-workout-exercise")
                 if !hasStarted { Text("Inizia l'allenamento per aggiungere o sostituire un esercizio; puoi anche modificare la scheda prima di iniziare.").font(.caption).foregroundStyle(PivotTheme.muted) }
             }
@@ -1020,6 +1022,14 @@ struct TrainingSessionView: View {
                             skipReason = ""; skippingExercise = index
                         }.disabled(!hasStarted || store.locked)
                     }
+                    if index > 0 {
+                        Button("Sposta in alto", systemImage: "arrow.up") { reorderExercise(at: index, to: index - 1) }
+                            .disabled(!hasStarted || store.locked || session.end != nil)
+                    }
+                    if index < session.exercises.count - 1 {
+                        Button("Sposta in basso", systemImage: "arrow.down") { reorderExercise(at: index, to: index + 1) }
+                            .disabled(!hasStarted || store.locked || session.end != nil)
+                    }
                     Button("Cambia esercizio", systemImage: "arrow.triangle.2.circlepath") {
                         replacementID = exercise.id
                         selectingExercise = true
@@ -1133,8 +1143,12 @@ struct TrainingSessionView: View {
             Menu {
                 Button("W · Warm-up") { addWarmup(exerciseIndex: index) }
                     .accessibilityIdentifier("add-warmup-\(exercise.id)")
-                Button("Working") { addWorkingSet(exerciseIndex: index) }
+                Button("Aggiungi serie normale") { addWorkingSet(exerciseIndex: index) }
                     .accessibilityIdentifier("add-working-\(exercise.id)")
+                if log.sets.contains(where: { TrainingRound.containing($0, in: log) != nil }) {
+                    Button("Aggiungi round completo") { addWorkingSet(exerciseIndex: index, asRound: true) }
+                        .accessibilityIdentifier("add-complete-round-\(exercise.id)")
+                }
             } label: {
                 Label("Aggiungi serie", systemImage: "plus").font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -1264,7 +1278,7 @@ struct TrainingSessionView: View {
                 if let instruction = set.prescription?.note, !instruction.isEmpty {
                     Text(instruction).font(.caption).foregroundStyle(PivotTheme.muted)
                 }
-                if set.prescription != nil && (set.prescription?.attemptRole != nil || (exercise.separateSides == true && !exercise.usesDuration)) {
+                if set.prescription?.attemptRole != nil || set.usesPairedRepEntry(exercise) {
                     TrainingProgramSetEntry(set: $session.exercises[exerciseIndex].sets[setIndex], exercise: exercise, showsEffort: false)
                         .disabled(!hasStarted || store.locked || store.isRestoring || set.isResolved || historicalEdit)
                 }
@@ -1322,7 +1336,7 @@ struct TrainingSessionView: View {
                     IntegerField(title: "Durata · s", value: $session.exercises[exerciseIndex].sets[setIndex].durationSeconds,
                                  identifier: "seconds-\(exercise.id)-\(setIndex)", compact: true).frame(maxWidth: .infinity)
                 }
-            } else if !(exercise.separateSides == true && set.prescription != nil) {
+            } else if !set.usesPairedRepEntry(exercise) {
                 IntegerField(title: "Reps", value: $session.exercises[exerciseIndex].sets[setIndex].reps,
                              identifier: "reps-\(exercise.id)-\(setIndex)", compact: true).frame(maxWidth: .infinity)
             }
@@ -1631,14 +1645,31 @@ struct TrainingSessionView: View {
         .accessibilityLabel("Serie \(setIndex + 1), \(set.resolvedKind.label)\(set.reachesFailure ? ", Failure" : ""), cambia tipo")
         .accessibilityIdentifier("set-type-\(exerciseIndex)-\(setIndex)")
     }
+    private func reorderExercise(at index: Int, to destination: Int) {
+        guard hasStarted, session.end == nil, !store.locked, !store.isRestoring,
+              session.exercises.indices.contains(index), session.exercises.indices.contains(destination) else { return }
+        let previous = session
+        session.exercises.swapAt(index, destination)
+        sessionStructureChanged()
+        if !save() {
+            session = previous
+            message = store.error ?? "Ordine non salvato. Nessuna serie è stata modificata."
+        }
+    }
+
     private func changeExercise(_ exercise: TrainingExercise) {
+        let updatePlan = applyToPlan && session.programID == nil
+        if replacementID == nil, session.exercises.contains(where: { $0.id == exercise.id }) {
+            message = "L’esercizio è già nella seduta. Aggiungi una serie dal suo menu."
+            return
+        }
         do {
             var updated = session
             var library = store.data.training ?? TrainingLibrary()
             updated = TrainingEdits.preservingCatalogChoices(in: updated, library: library)
             if let id = replacementID { try TrainingEdits.replace(in: &updated, exerciseID: id, with: exercise, library: library) }
             else { try TrainingEdits.add(to: &updated, exercise: exercise, library: library) }
-            if applyToPlan {
+            if updatePlan {
                 guard let plan = library.plans.first(where: { $0.id == session.planID }),
                       let day = plan.payload.days.firstIndex(where: { day in session.dayID.map { $0 == day.id } ?? (day.name == session.dayName) }) else { throw TrainingError.invalidPlan }
                 var payload = plan.payload
@@ -1650,9 +1681,13 @@ struct TrainingSessionView: View {
             if let index = library.sessions.firstIndex(where: { $0.id == updated.id }) { library.sessions[index] = updated }
             else { library.sessions.append(updated) }
             try library.validate()
-            guard store.change({ $0.training = library }) else { return }; session = updated
-            message = applyToPlan ? "Esercizio e scheda aggiornati. Storico conservato." : "Esercizio aggiornato solo in questo allenamento."
-        } catch { message = "Cambio non applicato: l'esercizio potrebbe essere già presente o avere serie fatte. Nessun dato precedente è stato eliminato." }
+            guard store.change({ $0.training = library }) else {
+                message = store.error ?? "Non riesco a salvare la modifica. La seduta precedente è intatta."
+                return
+            }
+            session = updated
+            message = updatePlan ? "Esercizio e scheda aggiornati. Storico conservato." : "Esercizio aggiornato solo in questo allenamento."
+        } catch { message = "Cambio non applicato: controlla dati, limiti della seduta e serie già registrate. La seduta precedente è intatta." }
     }
     private func applySetAppearance(_ appearance: WorkoutSetAppearance, exerciseIndex: Int, setIndex: Int) {
         guard session.exercises.indices.contains(exerciseIndex),
@@ -1713,15 +1748,18 @@ struct TrainingSessionView: View {
         session.exercises[exerciseIndex].sets = TrainingSetTemplate.renumbered(sets)
         sessionStructureChanged(); save()
     }
-    private func addWorkingSet(exerciseIndex: Int) {
-        var sets = session.exercises[exerciseIndex].sets
-        let previous = sets.last { $0.resolvedKind != .warmup }
-        sets.append(TrainingSet(number: sets.count + 1, kg: previous?.kg, reps: previous?.reps, kind: .working,
-                                durationSeconds: previous?.durationSeconds, leftSeconds: previous?.leftSeconds,
-                                rightSeconds: previous?.rightSeconds, restSeconds: previous?.restSeconds,
-                                isAdditional: true))
-        session.exercises[exerciseIndex].sets = TrainingSetTemplate.renumbered(sets)
-        sessionStructureChanged(); save()
+    private func addWorkingSet(exerciseIndex: Int, asRound: Bool = false) {
+        let previous = session
+        let maxes = session.trainingMaxSnapshot ?? [:], increment = session.loadIncrementKg ?? 2.5
+        do {
+            if asRound { try TrainingSessionAdjustments.addRound(in: &session.exercises[exerciseIndex], maxes: maxes, increment: increment) }
+            else { try TrainingSessionAdjustments.addWorking(in: &session.exercises[exerciseIndex], maxes: maxes, increment: increment) }
+            sessionStructureChanged()
+            if !save() {
+                session = previous
+                message = store.error ?? "Aggiunta non salvata. La seduta precedente è intatta."
+            }
+        } catch { message = "Aggiunta non riuscita: controlla la struttura e il limite delle serie." }
     }
     private func removeSet(exerciseIndex: Int, setIndex: Int) {
         guard canRemoveSet(exerciseIndex: exerciseIndex, setIndex: setIndex) else { return }

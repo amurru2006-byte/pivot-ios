@@ -524,7 +524,7 @@ struct TrainingProgramSetEntry: View {
     var showsExecution = true
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if showsExecution && exercise.separateSides == true && !exercise.usesDuration && set.prescription != nil {
+            if showsExecution && set.usesPairedRepEntry(exercise) {
                 if set.performedSide != .right { side(.left) }
                 if set.performedSide != .left { side(.right) }
                 if set.performedSide == nil {

@@ -589,6 +589,15 @@ final class TrainingUXInteractionTests: XCTestCase {
         XCTAssertTrue(countdown.waitForExistence(timeout: 10))
         XCTAssertEqual(complete.label, "Riapri round")
         screenshot("palestra-round-recovery", app: app)
+        let menu = app.buttons["add-set-round-row"]
+        tap(menu, in: app)
+        let addRound = app.buttons["add-complete-round-round-row"]
+        XCTAssertTrue(addRound.waitForExistence(timeout: 12))
+        addRound.tap()
+        let nextRound = app.buttons["round-done-round-row-2"]
+        XCTAssertTrue(nextRound.waitForExistence(timeout: 16))
+        XCTAssertEqual(app.buttons.matching(identifier: "round-done-round-row-2").count, 1)
+        XCTAssertFalse(app.buttons["set-done-round-row-4"].exists)
     }
 
 
