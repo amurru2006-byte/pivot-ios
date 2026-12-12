@@ -1,0 +1,58 @@
+name: Pivot 8.x receipt classification preflight
+on:
+  push:
+    branches: [codex/pivot-8-cash-credit-repair]
+permissions:
+  contents: read
+jobs:
+  guided-repair:
+    runs-on: macos-15-intel
+    timeout-minutes: 78
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify bounded local recipe parser
+        shell: bash
+        run: |
+          set -o pipefail
+          swift test --filter 'GuidedRepairRecipeTests|GuidedRepairAdvancePreviewTests|GuidedRepairDirectReceiptsTests' 2>&1 | tee guided-repair-core.log
+          grep -Eq 'Executed 8 tests, with 0 failures' guided-repair-core.log
+          grep -Eq 'testReadOnlyPreviewThenConfirmationKeepsValidCashAndAudit.* passed' guided-repair-core.log
+          grep -Eq 'testSplitReceiptsBecomeCreditWithoutChangingAnyLessonOrOtherCash.* passed' guided-repair-core.log
+          grep -Eq 'testInsufficientSameContactCreditOrIncompleteSelectionIsAtomic.* passed' guided-repair-core.log
+          grep -Eq 'testChangedLedgerRejectsOldPreviewWithoutAdditionalChanges.* passed' guided-repair-core.log
+      - name: Compile Pivot for iPhone Simulator
+        shell: bash
+        run: |
+          bash Scripts/prepare-ios-ci.sh
+          mkdir -p build/guided-repair
+          xcrun simctl list devices available -j |
+            jq '{devices: {"com.apple.CoreSimulator.SimRuntime.iOS-26-2": .devices["com.apple.CoreSimulator.SimRuntime.iOS-26-2"]}}' > build/guided-repair/devices.json
+          selected="$(python3 Scripts/select_simulator.py build/guided-repair/devices.json --metadata-out build/guided-repair/simulator.json)"
+          echo "PIVOT_SIMULATOR=$selected" >> "$GITHUB_ENV"
+          xcodebuild -project Pivot.xcodeproj -scheme Pivot -configuration Debug \
+            -destination "platform=iOS Simulator,id=$selected" -derivedDataPath build/GuidedRepairSimulator \
+            -parallel-testing-enabled NO -jobs 2 'OTHER_SWIFT_FLAGS=$(inherited) -j2' ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- \
+            CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            "CODE_SIGN_ENTITLEMENTS=$PWD/Scripts/simulator-keychain.entitlements" build-for-testing
+      - name: Verify Settings journey on iPhone Simulator
+        timeout-minutes: 38
+        shell: bash
+        run: |
+          set -o pipefail
+          xcrun simctl boot "$PIVOT_SIMULATOR" >/dev/null 2>&1 || true
+          xcrun simctl bootstatus "$PIVOT_SIMULATOR" -b
+          xctestrun="$(find build/GuidedRepairSimulator/Build/Products -maxdepth 1 -name '*.xctestrun' -type f -print -quit)"
+          test -n "$xctestrun"
+          xcodebuild test-without-building -xctestrun "$xctestrun" \
+            -destination "platform=iOS Simulator,id=$PIVOT_SIMULATOR" -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 1200 -maximum-test-execution-time-allowance 1200 \
+            "-only-testing:PivotUITests/GuidedRepairInteractionTests/testSplitCashReceiptsAreReplacedWithExistingCreditOnlyAfterConfirmation" \
+            2>&1 | tee build/guided-repair/ui.log
+          grep -Eq 'testSplitCashReceiptsAreReplacedWithExistingCreditOnlyAfterConfirmation.* passed' build/guided-repair/ui.log
+          grep -Eq 'Executed 1 test, with 0 failures' build/guided-repair/ui.log
+          grep -Eq '^\*\* TEST (EXECUTE )?SUCCEEDED \*\*$' build/guided-repair/ui.log

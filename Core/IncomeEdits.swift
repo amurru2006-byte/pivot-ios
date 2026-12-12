@@ -66,6 +66,52 @@ enum IncomeEdits {
         data = next
     }
 
+    /// Replace the selected lesson's entire set of mistakenly recorded cash receipts
+    /// with its own contact's existing credit. Never change other lessons or create cash.
+    @discardableResult
+    static func replaceMistakenDirectReceipts(incomeID: UUID, paymentIDs: Set<UUID>,
+                                              now: Date = Date(), data: inout AppData) throws -> Int {
+        guard now.timeIntervalSinceReferenceDate.isFinite,
+              let lesson = data.income.first(where: { $0.id == incomeID }),
+              lesson.date <= now, lesson.amountCents > 0, lesson.outstandingCents == 0
+        else { throw Failure.invalidAmount }
+        var next = data
+        try IncomeSettlement.validate(next)
+        let receipts = next.payments.filter { $0.incomeID == incomeID && $0.receiptKind == .compensation }
+        guard !receipts.isEmpty, Set(receipts.map(\.id)) == paymentIDs,
+              receipts.allSatisfy({ receipt in
+                  receipt.amountCents > 0 && receipt.excludedFromBudget != true
+                      && (receipt.date.map { $0 <= now } ?? false)
+              }) else { throw Failure.inconsistentReceipts }
+        let amount = try IncomeSettlement.sum(receipts.map(\.amountCents))
+        let eligibleSourceIDs = Set(next.income.filter { $0.clientID == lesson.clientID }.map(\.id))
+        let advances = next.payments.filter {
+            $0.receiptKind == .advance && eligibleSourceIDs.contains($0.incomeID)
+                && ($0.date.map { $0 <= now } ?? false)
+        }.sorted {
+            let lhs = $0.date ?? .distantFuture, rhs = $1.date ?? .distantFuture
+            return lhs == rhs ? $0.id.uuidString < $1.id.uuidString : lhs < rhs
+        }
+        var remaining = amount, newUses: [IncomeAdvanceUse] = []
+        for advance in advances where remaining > 0 {
+            let used = min(remaining, try IncomeSettlement.unused(advance, data: next))
+            if used > 0 {
+                newUses.append(.init(paymentID: advance.id, incomeID: incomeID, cents: used, date: now))
+                remaining -= used
+            }
+        }
+        guard remaining == 0 else { throw Failure.belowReceived }
+        next.payments.removeAll { paymentIDs.contains($0.id) }
+        next.incomeAdvanceUses = (next.incomeAdvanceUses ?? []) + newUses
+        next.incomeEdits = (next.incomeEdits ?? []) + receipts.map {
+            .init(incomeID: incomeID, paymentID: $0.id, previousCents: $0.amountCents,
+                  correctedCents: 0, editedAt: now)
+        }
+        _ = try BackupCodec.decode(BackupCodec.encodeCompact(next))
+        data = next
+        return amount
+    }
+
     private static func changeReceipt(paymentID: UUID, cents: Int, now: Date, data: inout AppData) throws {
         guard let p = data.payments.firstIndex(where: { $0.id == paymentID }),
               let i = data.income.firstIndex(where: { $0.id == data.payments[p].incomeID }) else { throw Failure.missing }

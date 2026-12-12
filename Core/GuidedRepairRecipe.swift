@@ -4,6 +4,7 @@ import Foundation
 /// change fields or contain executable content. Parsing never accesses AppData.
 enum GuidedRepairRecipe: Equatable {
     case cancelMistakenAdvance
+    case replaceMistakenCashWithAdvance
 
     static let maximumInputBytes = 96
     private static let version = "PIVOT-REPAIR/1"
@@ -11,6 +12,7 @@ enum GuidedRepairRecipe: Equatable {
     var canonicalText: String {
         switch self {
         case .cancelMistakenAdvance: return Self.version + " cancel-mistaken-advance"
+        case .replaceMistakenCashWithAdvance: return Self.version + " replace-mistaken-cash-with-advance"
         }
     }
 
@@ -25,7 +27,10 @@ enum GuidedRepairRecipe: Equatable {
         guard line.utf8.allSatisfy({ (0x20...0x7e).contains($0) }) else { throw ParseError.invalidFormat }
         let fields = line.split(separator: " ", omittingEmptySubsequences: false)
         guard fields.count == 2, fields[0] == version else { throw ParseError.invalidFormat }
-        guard fields[1] == "cancel-mistaken-advance" else { throw ParseError.unsupportedOperation }
-        return .cancelMistakenAdvance
+        switch fields[1] {
+        case "cancel-mistaken-advance": return .cancelMistakenAdvance
+        case "replace-mistaken-cash-with-advance": return .replaceMistakenCashWithAdvance
+        default: throw ParseError.unsupportedOperation
+        }
     }
 }

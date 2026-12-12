@@ -41,6 +41,14 @@ struct GuidedRepairReviewView: View {
                 if let preview { previewCard(preview) }
                 else { receiptPicker }
             }
+            if recipe == .replaceMistakenCashWithAdvance {
+                Text("Lezione saldata con incassi registrati per errore").font(.headline)
+                    .accessibilityIdentifier("guided-repair-direct-reviewed")
+                Text("Usa questa correzione solo se non hai ricevuto nessuno degli incassi diretti della lezione. La lezione resta saldata usando il credito già ricevuto.")
+                    .font(.subheadline)
+                if let preview { previewCard(preview) }
+                else { directLessonPicker }
+            }
         }
         .onDisappear {
             input = ""
@@ -78,12 +86,67 @@ struct GuidedRepairReviewView: View {
         }
     }
 
+    private var directLessonPicker: some View {
+        let data = store.data
+        let now = Date()
+        let byLesson = Dictionary(grouping: data.payments.filter {
+            $0.receiptKind == .compensation && $0.amountCents > 0
+        }, by: \.incomeID)
+        let candidates = data.income.filter {
+            $0.date <= now && $0.amountCents > 0 && $0.outstandingCents == 0 && byLesson[$0.id] != nil
+        }
+        let credits = Dictionary(uniqueKeysWithValues: Set(candidates.map(\.clientID)).map { id in
+            (id, IncomeSettlement.available(clientID: id, data: data, at: now))
+        })
+        let lessons = candidates.filter { lesson in
+            guard let receipts = byLesson[lesson.id],
+                  receipts.allSatisfy({ $0.excludedFromBudget != true && ($0.date.map { $0 <= now } ?? false) }),
+                  let amount = try? IncomeSettlement.sum(receipts.map(\.amountCents)) else { return false }
+            return amount <= credits[lesson.clientID, default: 0]
+        }.sorted { $0.date > $1.date }
+        return VStack(alignment: .leading, spacing: 8) {
+            if lessons.isEmpty { Text("Nessuna lezione con credito sufficiente per questa correzione.") }
+            ForEach(lessons) { lesson in
+                Button {
+                    requestDirectPreview(lesson.id)
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(lesson.clientName)
+                        Text(DisplayDate.label(lesson.date, format: "d MMM yyyy · HH:mm"))
+                        Text("\((byLesson[lesson.id] ?? []).count) incassi diretti")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(PivotSecondaryButton())
+                .disabled(store.locked || store.isRestoring)
+                .accessibilityIdentifier("guided-repair-direct-lesson-" + lesson.id.uuidString)
+            }
+        }
+    }
+
     private func previewCard(_ value: GuidedRepairAdvancePreview) -> some View {
         PivotCard {
             Text("Anteprima · \(value.clientName)").font(.headline)
                 .accessibilityIdentifier("guided-repair-preview")
-            Text("Anticipo da annullare: \(Money.display(value.amount))")
-                .accessibilityIdentifier("guided-repair-receipt-amount")
+            if let receipts = value.directReceipts {
+                Text("Incassi diretti da sostituire: \(Money.display(value.amount))")
+                    .accessibilityIdentifier("guided-repair-direct-amount")
+                ForEach(receipts) { receipt in
+                    HStack {
+                        Text(Money.display(receipt.amountCents))
+                        if let date = receipt.date {
+                            Text(DisplayDate.label(date, format: "d MMM yyyy · HH:mm:ss"))
+                        }
+                    }
+                    .font(.caption)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("guided-repair-direct-receipt-" + receipt.id.uuidString)
+                }
+                Text("Conferma solo se nessuno di questi incassi è stato ricevuto a parte.")
+            } else {
+                Text("Anticipo da annullare: \(Money.display(value.amount))")
+                    .accessibilityIdentifier("guided-repair-receipt-amount")
+            }
             if let date = value.receiptDate {
                 Text(DisplayDate.label(date, format: "d MMM yyyy · HH:mm:ss")).font(.caption)
             }
@@ -141,6 +204,14 @@ struct GuidedRepairReviewView: View {
         guard !store.locked, !store.isRestoring else { return }
         do {
             preview = try GuidedRepairAdvancePreview.prepare(receiptID: id, data: store.data)
+            feedback = nil
+        } catch { feedback = "Impossibile preparare la correzione. Nessun dato è stato modificato." }
+    }
+
+    private func requestDirectPreview(_ id: UUID) {
+        guard !store.locked, !store.isRestoring else { return }
+        do {
+            preview = try GuidedRepairAdvancePreview.prepareDirect(incomeID: id, data: store.data)
             feedback = nil
         } catch { feedback = "Impossibile preparare la correzione. Nessun dato è stato modificato." }
     }

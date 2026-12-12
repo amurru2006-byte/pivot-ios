@@ -165,6 +165,15 @@ final class PivotStore: ObservableObject {
                             .init(id: UUID(uuidString: "72700000-0000-4000-8000-000000000014")!,
                                   incomeID: otherID, clientName: other.name, date: stamp.addingTimeInterval(-2), amountCents: 3300)
                         ]
+                        if ProcessInfo.processInfo.arguments.contains("--direct-credit-repair-test") {
+                            data.income[1].paidCents = 1800
+                            data.payments.append(.init(
+                                id: UUID(uuidString: "72700000-0000-4000-8000-000000000015")!,
+                                incomeID: lesson, clientName: client.name, date: stamp.addingTimeInterval(-1), amountCents: 700))
+                            data.payments.append(.init(
+                                id: UUID(uuidString: "72700000-0000-4000-8000-000000000016")!,
+                                incomeID: lesson, clientName: client.name, date: stamp.addingTimeInterval(-1), amountCents: 1100))
+                        }
                         try? IncomeSettlement.applyAvailable(clientID: client.id, at: stamp, data: &data)
                     }
                     if ProcessInfo.processInfo.arguments.contains("--tip-debt-test") {
